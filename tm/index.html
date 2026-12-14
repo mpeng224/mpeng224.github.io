@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Transfusion Medicine Workbench</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23dc2626'/%3E%3Cstop offset='100%25' stop-color='%23991b1b'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='36' height='36' rx='9' fill='url(%23g)'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23ffffff' font-family='system-ui,sans-serif' font-weight='800' font-size='15'%3ETM%3C/text%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="styles.css" />
+</head>
+
+<body>
+  <!-- Top Header Bar -->
+  <header class="app-header">
+    <div class="brand">
+      <div class="brand-icon">TM</div>
+      <div>
+        <div class="brand-title" data-app-title>Transfusion Medicine Workbench</div>
+        <div class="brand-sub">v<span data-app-version></span></div>
+      </div>
+    </div>
+    <nav class="nav-tabs" aria-label="Main Navigation">
+      <button class="nav-tab active" data-tab="type-screen">Type and Screen</button>
+      <button class="nav-tab" data-tab="investigation">Antibody Investigation<span id="invNavBadge" class="nav-dot hidden" title=""></span></button>
+      <button class="nav-tab" data-tab="library">Antigram Library</button>
+      <button class="nav-tab" data-tab="settings">Settings<span id="settingsNavBadge" class="nav-dot hidden" title=""></span></button>
+    </nav>
+    <div class="header-actions">
+      <button class="btn btn-demo" id="btnLoadDemo" title="Load John Doe Anti-K Demo Case">Load Demo Case</button>
+    </div>
+  </header>
+
+  <!-- Sticky Patient Demographics & Data Validation Summary Bar -->
+  <aside id="patientSummaryBar" class="patient-summary-bar no-print" aria-label="Active Patient Demographics and Data Validation Summary" aria-hidden="true">
+    <div class="patient-summary-inner" id="patientSummaryDemoRow">
+      <div class="patient-summary-primary">
+        <div class="patient-summary-identity" id="patientSummaryIdentity"></div>
+        <div class="patient-summary-meta" id="patientSummaryMeta"></div>
+      </div>
+      <div class="patient-summary-actions">
+        <span id="patientSummaryElig"></span>
+        <button type="button" class="btn btn-sm patient-summary-edit-btn" id="btnJumpToPatient" tabindex="-1" title="Jump to Case &amp; Specimen Documentation">↑ Edit Patient</button>
+      </div>
+    </div>
+    <div id="stickyValidationStrip" class="sticky-validation-strip all-ok" aria-hidden="true">
+      <div class="sticky-validation-header" id="stickyValidationToggle" role="button" tabindex="-1" aria-expanded="false" aria-controls="stickyValidationDrawer">
+        <div class="sticky-validation-header-inner">
+          <div class="sticky-validation-summary">
+            <span id="stickyValidationIcon" class="sv-status-icon" aria-hidden="true">✓</span>
+            <span id="stickyValidationSummaryText">Data Validation: Passed (0 errors, 0 warnings)</span>
+          </div>
+          <span class="sticky-validation-hint"><span id="stickyValidationHintText">Click to expand</span><span class="sv-chevron" aria-hidden="true">▾</span></span>
+        </div>
+      </div>
+      <div id="stickyValidationDrawer" class="sticky-validation-drawer collapsed">
+        <div class="sticky-validation-drawer-inner" id="stickyValidationList"></div>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main-container">
+    <!-- Tab 1: Type and Screen -->
+    <section id="tab-type-screen" class="tab-view active">
+      <div class="print-header">
+        <div class="print-header-title" data-app-title>Transfusion Medicine Workbench</div>
+        <div class="print-header-meta">v<span data-app-version></span> &bull; Printed: <span id="printTimestamp"></span></div>
+      </div>
+
+      <!-- Case & Specimen Documentation -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title"><span>Case &amp; Specimen Documentation</span></div>
+          <div class="flex-row">
+            <span id="caseAboRhBadge" class="badge badge-neutral">ABO/Rh: Pending</span>
+            <span id="caseScreenBadge" class="badge badge-neutral">Screen: Pending</span>
+          </div>
+        </div>
+        <div class="card-body">
+          <div id="patientDemographicsSection" class="patient-demographics-section">
+            <div class="form-grid">
+              <div class="field"><label for="ptName" id="ptNameLabel">Patient Name (Last, First)</label><input id="ptName" type="text" placeholder="e.g., Doe, John" /></div>
+              <div class="field"><label for="ptMrn">MRN</label><input id="ptMrn" type="text" placeholder="e.g., 354987" /></div>
+              <div class="field"><label for="ptTs" id="ptTsLabel">TS#</label><input id="ptTs" type="text" inputmode="numeric" placeholder="e.g., 156" /></div>
+              <div class="field">
+                <label for="ptSpecimenType">Specimen Type</label>
+                <select id="ptSpecimenType">
+                  <option value="adult">Adult Patient</option>
+                  <option value="neonate">Neonate</option>
+                  <option value="donor">Donor</option>
+                </select>
+              </div>
+              <div class="field"><label for="ptCollDate">Collection Date</label><input id="ptCollDate" type="date" /></div>
+              <div class="field"><label for="ptTestDate">Testing Date</label><input id="ptTestDate" type="date" /></div>
+              <div class="field"><label for="ptTech">Tech Initials</label><input id="ptTech" type="text" placeholder="e.g., CC" maxlength="10" /></div>
+            </div>
+            <div class="eligibility-bar">
+              <label class="eligibility-check">
+                <input type="checkbox" id="ptTransfused3Mo" />
+                <span>Recipient transfused in the last 3 months (ineligible for patient RBC phenotyping)</span>
+              </label>
+              <span id="ptEligBadge" class="badge badge-ok">Eligible for Patient Phenotyping</span>
+            </div>
+          </div>
+          <div class="case-actions-bar no-print">
+            <div class="muted-note">Local offline workstation — patient identifiers stay strictly in this browser.</div>
+            <div class="flex-row">
+              <button class="btn btn-primary" id="btnPrint">Print / Save PDF</button>
+              <button class="btn" id="btnExportCsv">Export CSV</button>
+              <button class="btn" id="btnExportJson">Export JSON</button>
+              <button class="btn" id="btnImportCase">Import Case JSON</button>
+              <input type="file" id="fileImportCase" accept=".json" class="hidden" />
+              <button class="btn btn-danger" id="btnClearCase">Clear Case</button>
+            </div>
+          </div>
+          <div id="validationBar" class="validation-bar all-ok">
+            <div class="validation-header" id="validationToggle" role="button" tabindex="0" aria-expanded="false" aria-controls="validationList">
+              <span id="validationSummaryText">Data Validation: Passed (0 errors, 0 warnings)</span>
+              <span class="muted-note no-print">Click or press Enter to expand / collapse</span>
+            </div>
+            <div id="validationList" class="validation-list collapsed"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ABO & Rh (D) Typing -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">
+            <span>ABO &amp; Rh (D) Typing</span>
+            <span id="aboRhSpecimenBadge" class="badge badge-neutral">Adult Patient</span>
+          </div>
+          <div class="flex-row">
+            <span id="aboRhFinalBadge" class="badge badge-neutral">Awaiting ABO/Rh Reactions</span>
+            <button type="button" class="btn btn-sm no-print" id="btnClearAboRh" title="Clear ABO/Rh and Weak D reactions">Clear ABO/Rh</button>
+          </div>
+        </div>
+        <div class="method-ref-strip">
+          <span><strong>Tube Method:</strong> 3–5% sample RBC suspension &bull; 1 drop antisera/control + 1 drop cells &bull; 2 drops plasma + 1 drop A<sub>1</sub>/B cells &bull; 15 s serofuge spin &bull; Anti-D 0 or 1+: incubate 5 min RT &amp; respin</span>
+          <span id="aboTubeGuide" class="mono-bold" style="font-size:11.5px; color:var(--primary);"></span>
+        </div>
+        <div class="card-body" id="aboRhContainer"></div>
+      </div>
+
+      <!-- Antibody Screen -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title"><span>Antibody Screen</span><span id="screenLotMeta" class="badge badge-neutral"></span></div>
+          <span id="screenStatusBadge" class="badge badge-neutral">Awaiting Screen Reactions</span>
+        </div>
+        <div class="sub-toolbar">
+          <div class="control-cluster">
+            <label for="screenMethodSelect">Method:</label>
+            <select id="screenMethodSelect">
+              <option value="GEL IAT">GEL IAT [GEL]</option>
+              <option value="LISS Tube">LISS Tube [37°C, AHG, CC]</option>
+              <option value="Saline (SIAT)">Saline (SIAT) [37°C, AHG, CC]</option>
+              <option value="PEG Tube">PEG Tube [AHG, CC]</option>
+            </select>
+            <span id="screenConcBadge" class="badge badge-blue">0.8% Screens (GEL)</span>
+            <label for="screenLotSelect">Screen Lot:</label>
+            <select id="screenLotSelect" class="lot-select-wide"></select>
+            <span id="screenExpiryBadge"></span>
+          </div>
+          <div class="no-print"><button class="btn btn-sm" id="btnClearScreenRxn" title="Clear entered screen reactions">Clear Screen Reactions</button></div>
+        </div>
+        <div class="method-ref-strip" id="screenMethodRefBar"></div>
+        <div class="card-body">
+          <div id="screenWorksheetContainer"></div>
+          <div id="screenIndicationBanner"></div>
+          <div id="tsScreenAntigramPreview" class="hidden"></div>
+        </div>
+        <div class="quick-grade-bar no-print">
+          <div class="muted-note"><strong>Bench Entry (Type &amp; Screen):</strong> Type grade &amp; press <kbd>Enter</kbd> / arrow keys to advance, or click a quick-grade button:</div>
+          <div class="grade-pills" id="tsQuickGradePills">
+            <button class="grade-pill" data-grade="0">0</button><button class="grade-pill" data-grade="Wk">Wk</button>
+            <button class="grade-pill" data-grade="M+">M+</button><button class="grade-pill" data-grade="1+">1+</button>
+            <button class="grade-pill" data-grade="2+">2+</button><button class="grade-pill" data-grade="3+">3+</button>
+            <button class="grade-pill" data-grade="4+">4+</button><button class="grade-pill" data-grade="mf">mf</button>
+            <button class="grade-pill" data-grade="H">H</button><button class="grade-pill" data-grade="/">/</button>
+            <button class="grade-pill" data-grade="">Clear</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 2: Antibody Investigation -->
+    <section id="tab-investigation" class="tab-view">
+      <!-- Type & Screen Summary -->
+      <div class="card" id="inheritedTypeScreenCard">
+        <div class="card-header">
+          <div class="card-title">
+            <span>Type &amp; Screen Summary</span>
+          </div>
+          <div class="flex-row">
+            <span id="invIndicationBadge" class="badge badge-neutral">Awaiting Screen Reactions</span>
+            <button type="button" class="btn btn-sm no-print" id="btnEditTypeScreen">← Edit in Type &amp; Screen</button>
+          </div>
+        </div>
+        <div class="card-body" id="inheritedTypeScreenContainer"></div>
+        <div id="screenOutcomeBar" class="outcome-bar hidden"></div>
+      </div>
+
+      <!-- Antibody Panel -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title"><span id="activePanelHeading">Antibody Panel</span><span id="activePanelLotMeta" class="badge badge-neutral"></span></div>
+          <div class="muted-note">Shaded = enzyme-sensitive &bull; Yellow = positive row &bull; Blue <strong>/</strong> = hetero/non-allelic &bull; Blue <strong>X</strong> = homo / excluded &bull; <strong>■</strong> = low-freq</div>
+        </div>
+        <div id="customRulesNotice" class="custom-rules-note hidden"></div>
+        <div class="sub-toolbar">
+          <div class="control-cluster">
+            <label for="panelMethodSelect">Method:</label>
+            <select id="panelMethodSelect">
+              <option value="GEL IAT">GEL IAT [GEL]</option>
+              <option value="LISS Tube">LISS Tube [37°C, AHG, CC]</option>
+              <option value="Saline (SIAT)">Saline (SIAT) [37°C, AHG, CC]</option>
+              <option value="PEG Tube">PEG Tube [AHG, CC]</option>
+            </select>
+            <span id="panelConcBadge" class="badge badge-blue">0.8% Panels (GEL)</span>
+            <label for="panelLotSelect">Panel Lot:</label>
+            <select id="panelLotSelect" class="lot-select-wide"></select>
+            <span id="panelExpiryBadge"></span>
+          </div>
+          <div class="no-print"><button class="btn btn-sm" id="btnClearPanelRxn" title="Clear entered panel reactions">Clear Panel Reactions</button></div>
+        </div>
+        <div class="antigram-scroll" data-scroll-id="panel" id="initialAntigramContainer"></div>
+        <div class="quick-grade-bar no-print">
+          <div class="muted-note"><strong>Bench Entry:</strong> Type grade &amp; press <kbd>Enter</kbd> / <kbd>↓</kbd> to advance (or <kbd>←</kbd>/<kbd>→</kbd> across phases), or click a quick-grade button:</div>
+          <div class="grade-pills" id="quickGradePills">
+            <button class="grade-pill" data-grade="0">0</button><button class="grade-pill" data-grade="Wk">Wk</button>
+            <button class="grade-pill" data-grade="M+">M+</button><button class="grade-pill" data-grade="1+">1+</button>
+            <button class="grade-pill" data-grade="2+">2+</button><button class="grade-pill" data-grade="3+">3+</button>
+            <button class="grade-pill" data-grade="4+">4+</button><button class="grade-pill" data-grade="mf">mf</button>
+            <button class="grade-pill" data-grade="H">H</button><button class="grade-pill" data-grade="/">/</button>
+            <button class="grade-pill" data-grade="">Clear</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Selected Cells -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title"><span>Selected Cells</span></div>
+          <button class="btn btn-primary btn-sm no-print" id="btnAddSelectedCells">+ Add Selected Cells</button>
+        </div>
+        <div class="card-body" id="selectedCellsContainer"></div>
+      </div>
+
+      <!-- Clinical Interpretation & Rule of 3 Summary -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title"><span>Clinical Interpretation &amp; Rule of 3 Summary</span></div>
+          <span id="overallStatusBadge" class="badge badge-neutral">Awaiting Reactions</span>
+        </div>
+        <div class="card-body"><div class="results-grid" id="resultsSummaryGrid"></div></div>
+      </div>
+
+      <!-- Red Cell Phenotyping -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title"><span>Red Cell Phenotyping</span><span id="phenoSummaryBadge" class="badge badge-neutral">No Active Antisera</span></div>
+          <div class="flex-row no-print">
+            <button type="button" class="btn btn-sm" id="btnAddSuspectedPhenos" title="Add phenotyping cards for all Suspected Antibodies">+ Add Suspected Antibodies</button>
+            <button type="button" class="btn btn-sm" id="btnAddCroPhenos" title="Add phenotyping cards for all Remaining CROs">+ Add Remaining CROs</button>
+            <button type="button" class="btn btn-sm" id="btnAddLongTermPhenos" title="Add Long-Term Transfusion Therapy panel (C, c, E, e, K, Jka, Jkb, Fya, Fyb, S, s)">+ Long-Term Panel</button>
+            <select id="addPhenoSelect" class="pheno-add-select" aria-label="Select antigen to phenotype"></select>
+            <button type="button" class="btn btn-primary btn-sm" id="btnAddPheno">+ Add Antigen</button>
+            <button type="button" class="btn btn-danger btn-sm" id="btnRemoveAllPhenos" title="Remove all Red Cell Phenotyping cards">Remove All</button>
+          </div>
+        </div>
+        <div class="card-body"><div id="phenotypeContainer"></div></div>
+      </div>
+
+      <!-- IAT Crossmatch (Tube Method) -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title"><span>IAT Crossmatch (Tube Method)</span><span id="xmStatusBadge" class="badge badge-neutral">No Donor Units</span></div>
+          <button type="button" class="btn btn-primary btn-sm no-print" id="btnAddDonorUnit">+ Add Donor Unit</button>
+        </div>
+        <div class="sub-toolbar">
+          <div class="control-cluster">
+            <label for="xmMethodSelect">Crossmatch Method:</label>
+            <select id="xmMethodSelect">
+              <option value="Saline (SIAT)">Saline (SIAT) [37°C, AHG, CC]</option>
+              <option value="LISS">LISS [37°C, AHG, CC]</option>
+              <option value="PEG">PEG [AHG, CC]</option>
+            </select>
+            <span id="xmMethodRefBadge" class="badge badge-blue">2 drops plasma • 2 drops LISS • 10–15 min @ 37°C</span>
+          </div>
+          <div class="muted-note">Units must be phenotypically negative for identified antibodies &amp; remaining CROs AND non-reactive in XM to be compatible.</div>
+        </div>
+        <div class="card-body"><div id="crossmatchContainer"></div></div>
+      </div>
+    </section>
+
+    <!-- Tab 2: Antigram Library -->
+    <section id="tab-library" class="tab-view">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Saved Antigram Lots (Panels, Screens &amp; Selected Cells)</div>
+          <div class="flex-row">
+            <button class="btn btn-primary" id="btnNewLot">+ New Antigram</button>
+            <button class="btn" id="btnImportLot">Import Lot (CSV / JSON)</button>
+            <button class="btn" id="btnRestoreDefaults" title="Import any missing lots from antigram_library/">Reload Library Folder</button>
+            <input type="file" id="fileImportLot" accept=".csv,.json" class="hidden" />
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="library-toolbar">
+            <div class="library-filters">
+              <input type="text" id="libSearch" placeholder="Search by reagent name or lot #..." />
+              <select id="libTypeFilter" aria-label="Filter by reagent type">
+                <option value="ALL">All Types</option><option value="Panel">Panel</option>
+                <option value="Screen">Screen</option><option value="Selected Cells">Selected Cells</option>
+              </select>
+              <select id="libConcFilter" aria-label="Filter by concentration">
+                <option value="ALL">All Concentrations</option><option value="0.8%">0.8%</option><option value="3-5%">3-5%</option>
+              </select>
+            </div>
+            <div class="muted-note" id="libCountText"></div>
+          </div>
+          <div id="libHiddenEditorBanner" class="lib-filter-banner hidden"></div>
+          <div class="lib-table-wrapper">
+            <table class="lib-table">
+              <colgroup>
+                <col class="lib-col-name" /><col class="lib-col-type" /><col class="lib-col-conc" />
+                <col class="lib-col-lot" /><col class="lib-col-exp" /><col class="lib-col-cells" /><col class="lib-col-actions" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th class="sortable" data-sort-key="name">Reagent Name<span class="sort-indicator">⇅</span></th>
+                  <th class="sortable" data-sort-key="type">Type<span class="sort-indicator">⇅</span></th>
+                  <th class="sortable" data-sort-key="concentration">Concentration<span class="sort-indicator">⇅</span></th>
+                  <th class="sortable" data-sort-key="lotNumber">Lot #<span class="sort-indicator">⇅</span></th>
+                  <th class="sortable" data-sort-key="expDate">Expiration<span class="sort-indicator">⇅</span></th>
+                  <th class="sortable" data-sort-key="cells">Cells<span class="sort-indicator">⇅</span></th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="libraryTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <div class="card hidden" id="lotEditorCard"></div>
+    </section>
+
+    <!-- Tab 3: Settings -->
+    <section id="tab-settings" class="tab-view"></section>
+  </main>
+
+  <!-- Add Selected Cells Modal -->
+  <div class="modal-backdrop" id="selectedCellsModal" role="dialog" aria-modal="true" aria-labelledby="selectedCellsModalTitle">
+    <div class="modal modal-xl">
+      <div class="modal-header">
+        <span id="selectedCellsModalTitle">Add Selected Cells</span>
+        <button class="btn btn-sm" data-close-modal="selectedCellsModal" aria-label="Close Modal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="sc-modal-grid">
+          <div class="field">
+            <div class="field-header"><label for="scMethodSelect">Selected Cells Testing Method / Phases</label></div>
+            <select id="scMethodSelect">
+              <option value="GEL IAT">GEL IAT [GEL]</option>
+              <option value="LISS Tube">LISS Tube [37°C, AHG, CC]</option>
+              <option value="Saline (SIAT)">Saline (SIAT) [37°C, AHG, CC]</option>
+              <option value="PEG Tube">PEG Tube [AHG, CC]</option>
+            </select>
+          </div>
+          <div class="field">
+            <div class="field-header">
+              <label for="scLotSelect">Select Saved Selected Cells Lot</label>
+              <span id="scConcBadge" class="badge badge-blue">0.8% Selected Cells</span>
+            </div>
+            <select id="scLotSelect"></select>
+          </div>
+        </div>
+        <div class="stack-sm">
+          <div class="flex-between">
+            <div class="flex-row">
+              <strong>Choose Specific Donor Cells to Test:</strong>
+              <span id="scSelectedCount" class="badge badge-neutral hidden"></span>
+            </div>
+            <div class="flex-row">
+              <button class="btn btn-sm" id="btnScSelectAll">Select All</button>
+              <button class="btn btn-sm" id="btnScSelectNone">Select None</button>
+            </div>
+          </div>
+          <div id="scCellPicker" class="sc-cell-picker"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" data-close-modal="selectedCellsModal">Cancel</button>
+        <button class="btn btn-primary" id="btnConfirmAddSelected">Add Selected Cells to Investigation</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Custom Confirmation Modal -->
+  <div class="modal-backdrop" id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <span id="confirmTitle">Confirm Action</span>
+        <button class="btn btn-sm" data-close-modal="confirmModal" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body"><p id="confirmMessage" style="margin:0; font-size:13.5px; white-space:pre-line;"></p></div>
+      <div class="modal-footer">
+        <button class="btn" id="btnConfirmCancel" data-close-modal="confirmModal">Cancel</button>
+        <button class="btn btn-danger" id="btnConfirmProceed">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <script src="antigram_library/library_bundle.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/clinical-engine.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/events.js"></script>
+</body>
+</html>

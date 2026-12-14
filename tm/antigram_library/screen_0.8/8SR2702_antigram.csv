@@ -1,0 +1,8 @@
+# Name,0.8% Screen - Set 02
+# Type,Screen
+# Concentration,0.8%
+# Lot,8SR2702
+# Exp,2027-04-30
+Cell,Rh-hr,Donor,D,C,E,c,e,f,Cw,V,K,k,Kpa,Kpb,Jsa,Jsb,Fya,Fyb,Jka,Jkb,Xga,Lea,Leb,S,s,M,N,P1,Lua,Lub
+1,R1wR1,511167,+,+,0,0,+,0,+,0,0,+,0,+,/,+,0,+,0,+,+,+,0,0,+,0,+,+,0,+
+2,R2R2,511274,+,0,+,+,0,0,0,0,+,+,0,+,/,+,+,0,+,0,0,0,+,+,0,+,0,+s,0,+
