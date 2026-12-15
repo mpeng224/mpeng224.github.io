@@ -22,7 +22,8 @@
     <nav class="nav-tabs" aria-label="Main Navigation">
       <button class="nav-tab active" data-tab="type-screen">Type and Screen</button>
       <button class="nav-tab" data-tab="investigation">Antibody Investigation<span id="invNavBadge" class="nav-dot hidden" title=""></span></button>
-      <button class="nav-tab" data-tab="library">Antigram Library</button>
+      <button class="nav-tab" data-tab="crossmatch">Crossmatch</button>
+      <button class="nav-tab" data-tab="dat">DAT</button>
       <button class="nav-tab" data-tab="settings">Settings<span id="settingsNavBadge" class="nav-dot hidden" title=""></span></button>
     </nav>
     <div class="header-actions">
@@ -268,85 +269,205 @@
             <button type="button" class="btn btn-danger btn-sm" id="btnRemoveAllPhenos" title="Remove all Red Cell Phenotyping cards">Remove All</button>
           </div>
         </div>
+        <div class="sub-toolbar pheno-donor-toolbar no-print" id="phenoDonorBar"></div>
         <div class="card-body"><div id="phenotypeContainer"></div></div>
       </div>
+    </section>
 
-      <!-- IAT Crossmatch (Tube Method) -->
-      <div class="card">
+    <!-- Tab 3: Crossmatch -->
+    <section id="tab-crossmatch" class="tab-view">
+      <!-- Crossmatch Eligibility & Clinical Context -->
+      <div class="card" id="xmContextCard">
         <div class="card-header">
-          <div class="card-title"><span>IAT Crossmatch (Tube Method)</span><span id="xmStatusBadge" class="badge badge-neutral">No Donor Units</span></div>
-          <button type="button" class="btn btn-primary btn-sm no-print" id="btnAddDonorUnit">+ Add Donor Unit</button>
+          <div class="card-title">
+            <span>Crossmatch Eligibility &amp; Clinical Context</span>
+          </div>
+          <div class="flex-row">
+            <span id="xmEligBadge" class="badge badge-neutral">Awaiting Screen</span>
+            <button type="button" class="btn btn-sm no-print" id="btnXmGoTypeScreen">← Type &amp; Screen</button>
+            <button type="button" class="btn btn-sm no-print" id="btnXmGoPheno">← Phenotyping</button>
+          </div>
+        </div>
+        <div class="card-body" id="xmContextContainer"></div>
+      </div>
+
+      <!-- Crossmatch Worksheet (Immediate Spin & Tube IAT) -->
+      <div class="card" id="xmWorksheetCard">
+        <div class="card-header">
+          <div class="card-title">
+            <span id="xmCardHeading">IAT Crossmatch (Tube Method)</span>
+            <span id="xmStatusBadge" class="badge badge-neutral">No Donor Units</span>
+          </div>
+          <div class="flex-row no-print">
+            <button type="button" class="btn btn-sm" id="btnClearXmRxn" title="Clear entered crossmatch reactions">Clear XM Reactions</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btnAddDonorUnit">+ Add Donor Unit</button>
+          </div>
         </div>
         <div class="sub-toolbar">
           <div class="control-cluster">
             <label for="xmMethodSelect">Crossmatch Method:</label>
             <select id="xmMethodSelect">
+              <option value="Immediate Spin (IS)">Immediate Spin (IS) [I.S.]</option>
               <option value="Saline (SIAT)">Saline (SIAT) [37°C, AHG, CC]</option>
               <option value="LISS">LISS [37°C, AHG, CC]</option>
               <option value="PEG">PEG [AHG, CC]</option>
             </select>
-            <span id="xmMethodRefBadge" class="badge badge-blue">2 drops plasma • 2 drops LISS • 10–15 min @ 37°C</span>
+            <span id="xmMethodTypeBadge" class="badge badge-blue">Tube IAT</span>
           </div>
-          <div class="muted-note">Units must be phenotypically negative for identified antibodies &amp; remaining CROs AND non-reactive in XM to be compatible.</div>
+          <div class="muted-note" id="xmMethodCriteriaNote">Units must be phenotypically negative for identified antibodies &amp; remaining CROs AND non-reactive in XM to be compatible.</div>
         </div>
-        <div class="card-body"><div id="crossmatchContainer"></div></div>
+        <div class="method-ref-strip" id="xmMethodRefBar"></div>
+        <div class="card-body">
+          <div id="xmEligibilityAlert"></div>
+          <div id="crossmatchContainer"></div>
+        </div>
+        <div class="quick-grade-bar no-print">
+          <div class="muted-note"><strong>Bench Entry (Crossmatch):</strong> Type grade &amp; press <kbd>Enter</kbd> / arrow keys to advance, or click a quick-grade button:</div>
+          <div class="grade-pills" id="xmQuickGradePills">
+            <button class="grade-pill" data-grade="0">0</button><button class="grade-pill" data-grade="Wk">Wk</button>
+            <button class="grade-pill" data-grade="M+">M+</button><button class="grade-pill" data-grade="1+">1+</button>
+            <button class="grade-pill" data-grade="2+">2+</button><button class="grade-pill" data-grade="3+">3+</button>
+            <button class="grade-pill" data-grade="4+">4+</button><button class="grade-pill" data-grade="mf">mf</button>
+            <button class="grade-pill" data-grade="H">H</button><button class="grade-pill" data-grade="/">/</button>
+            <button class="grade-pill" data-grade="">Clear</button>
+          </div>
+        </div>
       </div>
     </section>
 
-    <!-- Tab 2: Antigram Library -->
-    <section id="tab-library" class="tab-view">
-      <div class="card">
+    <!-- Tab 4: Direct Antiglobulin Test (DAT) -->
+    <section id="tab-dat" class="tab-view">
+      <!-- Polyspecific DAT & Saline Control -->
+      <div class="card" id="datPolyCard">
         <div class="card-header">
-          <div class="card-title">Saved Antigram Lots (Panels, Screens &amp; Selected Cells)</div>
-          <div class="flex-row">
-            <button class="btn btn-primary" id="btnNewLot">+ New Antigram</button>
-            <button class="btn" id="btnImportLot">Import Lot (CSV / JSON)</button>
-            <button class="btn" id="btnRestoreDefaults" title="Import any missing lots from antigram_library/">Reload Library Folder</button>
-            <input type="file" id="fileImportLot" accept=".csv,.json" class="hidden" />
+          <div class="card-title">
+            <span>Direct Antiglobulin Test (DAT) — Polyspecific AHG &amp; Saline Control</span>
+            <span id="datSpecimenBadge" class="badge badge-neutral">Adult Patient</span>
           </div>
+          <div class="flex-row">
+            <span id="datFinalBadge" class="badge badge-neutral">Awaiting DAT Reactions</span>
+            <button type="button" class="btn btn-sm no-print" id="btnClearDat" title="Clear Polyspecific and Differential DAT reactions">Clear DAT</button>
+          </div>
+        </div>
+        <div class="method-ref-strip">
+          <span><strong>Tube Method:</strong> 3–5% EDTA RBC suspension (closer to 5%) &bull; 1 drop cells/tube &bull; Wash 4&times; &bull; 2 drops Poly AHG / 2 drops Saline &bull; Spin 20 s &bull; Read macro &amp; confirm negatives micro (incl. saline control even if poly is positive)</span>
+          <span id="datTubeGuide" class="mono-bold" style="font-size:11.5px; color:var(--primary);"></span>
         </div>
         <div class="card-body">
-          <div class="library-toolbar">
-            <div class="library-filters">
-              <input type="text" id="libSearch" placeholder="Search by reagent name or lot #..." />
-              <select id="libTypeFilter" aria-label="Filter by reagent type">
-                <option value="ALL">All Types</option><option value="Panel">Panel</option>
-                <option value="Screen">Screen</option><option value="Selected Cells">Selected Cells</option>
-              </select>
-              <select id="libConcFilter" aria-label="Filter by concentration">
-                <option value="ALL">All Concentrations</option><option value="0.8%">0.8%</option><option value="3-5%">3-5%</option>
-              </select>
-            </div>
-            <div class="muted-note" id="libCountText"></div>
+          <div id="datAcNotice"></div>
+          <div id="datPolyContainer"></div>
+        </div>
+      </div>
+
+      <!-- Differential DAT (Monospecific Anti-IgG & Anti-C3) -->
+      <div class="card" id="datDiffCard" data-diff-dat-card>
+        <div class="card-header" id="datDiffHeader">
+          <div class="card-title">
+            <label class="weakd-toggle-label">
+              <input type="checkbox" id="chkPerformDiffDat" />
+              <span>Differential DAT (Monospecific Anti-IgG &amp; Anti-C3)</span>
+            </label>
+            <span id="datDiffIndBadge" class="badge badge-neutral">Indicated if Poly AHG Positive</span>
           </div>
-          <div id="libHiddenEditorBanner" class="lib-filter-banner hidden"></div>
-          <div class="lib-table-wrapper">
-            <table class="lib-table">
-              <colgroup>
-                <col class="lib-col-name" /><col class="lib-col-type" /><col class="lib-col-conc" />
-                <col class="lib-col-lot" /><col class="lib-col-exp" /><col class="lib-col-cells" /><col class="lib-col-actions" />
-              </colgroup>
-              <thead>
-                <tr>
-                  <th class="sortable" data-sort-key="name">Reagent Name<span class="sort-indicator">⇅</span></th>
-                  <th class="sortable" data-sort-key="type">Type<span class="sort-indicator">⇅</span></th>
-                  <th class="sortable" data-sort-key="concentration">Concentration<span class="sort-indicator">⇅</span></th>
-                  <th class="sortable" data-sort-key="lotNumber">Lot #<span class="sort-indicator">⇅</span></th>
-                  <th class="sortable" data-sort-key="expDate">Expiration<span class="sort-indicator">⇅</span></th>
-                  <th class="sortable" data-sort-key="cells">Cells<span class="sort-indicator">⇅</span></th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody id="libraryTableBody"></tbody>
-            </table>
+          <span class="muted-note">1 drop 3–5% cells &bull; Wash 4&times; &bull; 2 drops Anti-IgG / Anti-C3 &bull; Spin 20 s &bull; Anti-IgG neg → CC ≥ 2+ &bull; Anti-C3 neg → 5 min RT &amp; CC ≥ 2+</span>
+        </div>
+        <div id="datDiffBodyWrap" class="hidden">
+          <div class="card-body" id="datDiffContainer"></div>
+        </div>
+        <div class="quick-grade-bar no-print">
+          <div class="muted-note"><strong>Bench Entry (DAT):</strong> Type grade &amp; press <kbd>Enter</kbd> / arrow keys to advance, or click a quick-grade button:</div>
+          <div class="grade-pills" id="datQuickGradePills">
+            <button class="grade-pill" data-grade="0">0</button><button class="grade-pill" data-grade="Wk">Wk</button>
+            <button class="grade-pill" data-grade="M+">M+</button><button class="grade-pill" data-grade="1+">1+</button>
+            <button class="grade-pill" data-grade="2+">2+</button><button class="grade-pill" data-grade="3+">3+</button>
+            <button class="grade-pill" data-grade="4+">4+</button><button class="grade-pill" data-grade="mf">mf</button>
+            <button class="grade-pill" data-grade="H">H</button><button class="grade-pill" data-grade="/">/</button>
+            <button class="grade-pill" data-grade="">Clear</button>
           </div>
         </div>
       </div>
-      <div class="card hidden" id="lotEditorCard"></div>
+
+      <!-- DAT Interpretation & Summary -->
+      <div class="card" id="datSummaryCard">
+        <div class="card-header">
+          <div class="card-title"><span>DAT Interpretation &amp; Clinical Summary</span></div>
+          <span id="datSummaryStatusBadge" class="badge badge-neutral">Awaiting DAT Reactions</span>
+        </div>
+        <div class="card-body">
+          <div class="results-grid" id="datSummaryGrid"></div>
+        </div>
+      </div>
     </section>
 
-    <!-- Tab 3: Settings -->
-    <section id="tab-settings" class="tab-view"></section>
+    <!-- Tab 5: Settings (Clinical Policy, Reagent Antigram Library & Browser Storage) -->
+    <section id="tab-settings" class="tab-view">
+      <div id="settingsPolicySection" class="settings-group"></div>
+
+      <div id="settingsLibrarySection" class="settings-group">
+        <div class="settings-group-heading">Reagent Library — Antigram Lots</div>
+        <div class="card is-collapsed" id="librarySettingsCard">
+          <div class="card-header settings-section-header" data-settings-section="library" id="librarySectionHeader" role="button" tabindex="0" aria-expanded="false" title="Click or press Enter to expand Antigram Library">
+            <div class="card-title">
+              <span class="sys-chevron" id="librarySectionChevron">▸</span>
+              <span>Antigram Library (Panels, Screens &amp; Selected Cells)</span>
+              <span class="badge badge-blue" id="libTotalBadge">0 Lots</span>
+              <span class="badge badge-neutral" id="libBreakdownBadge"></span>
+              <span class="badge badge-warn hidden" id="libEditorDirtyBadge">Unsaved Lot Edit</span>
+            </div>
+            <span class="muted-note">Search, edit, import &amp; export reagent lots (changes save immediately)</span>
+          </div>
+          <div id="librarySectionBody" class="hidden">
+            <div class="sub-toolbar">
+              <div class="flex-row">
+                <button class="btn btn-primary btn-sm" id="btnNewLot">+ New Antigram</button>
+                <button class="btn btn-sm" id="btnImportLot">Import Lot (CSV / JSON)</button>
+                <button class="btn btn-sm" id="btnRestoreDefaults" title="Import any missing lots from antigram_library/">Reload Library Folder</button>
+                <input type="file" id="fileImportLot" accept=".csv,.json" class="hidden" />
+              </div>
+              <div class="muted-note" id="libCountText"></div>
+            </div>
+            <div class="card-body">
+              <div class="library-toolbar">
+                <div class="library-filters">
+                  <input type="text" id="libSearch" placeholder="Search by reagent name or lot #..." />
+                  <select id="libTypeFilter" aria-label="Filter by reagent type">
+                    <option value="ALL">All Types</option><option value="Panel">Panel</option>
+                    <option value="Screen">Screen</option><option value="Selected Cells">Selected Cells</option>
+                  </select>
+                  <select id="libConcFilter" aria-label="Filter by concentration">
+                    <option value="ALL">All Concentrations</option><option value="0.8%">0.8%</option><option value="3-5%">3-5%</option>
+                  </select>
+                </div>
+              </div>
+              <div id="libHiddenEditorBanner" class="lib-filter-banner hidden"></div>
+              <div class="lib-table-wrapper">
+                <table class="lib-table">
+                  <colgroup>
+                    <col class="lib-col-name" /><col class="lib-col-type" /><col class="lib-col-conc" />
+                    <col class="lib-col-lot" /><col class="lib-col-exp" /><col class="lib-col-cells" /><col class="lib-col-actions" />
+                  </colgroup>
+                  <thead>
+                    <tr>
+                      <th class="sortable" data-sort-key="name">Reagent Name<span class="sort-indicator">⇅</span></th>
+                      <th class="sortable" data-sort-key="type">Type<span class="sort-indicator">⇅</span></th>
+                      <th class="sortable" data-sort-key="concentration">Concentration<span class="sort-indicator">⇅</span></th>
+                      <th class="sortable" data-sort-key="lotNumber">Lot #<span class="sort-indicator">⇅</span></th>
+                      <th class="sortable" data-sort-key="expDate">Expiration<span class="sort-indicator">⇅</span></th>
+                      <th class="sortable" data-sort-key="cells">Cells<span class="sort-indicator">⇅</span></th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="libraryTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="card hidden" id="lotEditorCard"></div>
+      </div>
+
+      <div id="settingsStorageSection" class="settings-group"></div>
+    </section>
   </main>
 
   <!-- Add Selected Cells Modal -->

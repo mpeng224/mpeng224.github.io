@@ -52,16 +52,16 @@ select {
 .brand-sub { font-size: 11.5px; color: #94a3b8; }
 .nav-tabs { display: flex; gap: 0.35rem; background: rgba(255, 255, 255, 0.08); padding: 4px; border-radius: var(--radius-md); justify-self: center; }
 .nav-tab {
-  border: none; background: transparent; color: #cbd5e1; padding: 0.48rem 1rem; border-radius: var(--radius-sm); font-weight: 600;
-  font-size: 13px; cursor: pointer; transition: all 0.15s ease;
+  border: none; background: transparent; color: #cbd5e1; padding: 0.48rem 0.9rem; border-radius: var(--radius-sm); font-weight: 600;
+  font-size: 13px; cursor: pointer; transition: all 0.15s ease; white-space: nowrap;
 }
 .nav-tab:hover { color: #ffffff; background: rgba(255, 255, 255, 0.08); }
 .nav-tab.active { background: #ffffff; color: #0f172a; box-shadow: var(--shadow-sm); }
 .header-actions { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; justify-self: end; }
-@media (max-width: 860px) {
+@media (max-width: 1040px) {
   :root { --header-height: 112px; }
   .app-header { display: flex; flex-wrap: wrap; justify-content: space-between; }
-  .nav-tabs { order: 3; width: 100%; justify-content: center; }
+  .nav-tabs { order: 3; width: 100%; justify-content: center; flex-wrap: wrap; }
 }
 @media (max-width: 520px) {
   .nav-tabs { gap: 0.2rem; }
@@ -343,6 +343,8 @@ table.antigram tr.row-bottom td { background: #f8fafc; font-weight: 800; color: 
 .rxn-input:focus { outline: none; background: #dbeafe; box-shadow: inset 0 0 0 2px var(--ink-blue); }
 .rxn-input.rxn-pos { color: #b91c1c; }
 .rxn-input.rxn-err { background: #fecaca !important; color: #991b1b; }
+.rxn-input.rxn-na { color: var(--text-light); background: #f8fafc; font-weight: 500; font-size: 11.5px; }
+.rxn-input.rxn-na::placeholder { color: #94a3b8; }
 .rxn-readonly {
   display: inline-flex; align-items: center; justify-content: center; width: 100%; height: 28px; font-weight: 700; font-size: 13px;
   color: var(--text-main); user-select: text;
@@ -394,6 +396,37 @@ table.antigram tr.row-bottom td { background: #f8fafc; font-weight: 800; color: 
 .combo-pill.active { background: var(--primary); border-color: var(--primary); color: #ffffff; }
 .ro3-item { background: #ffffff; border: 1px solid var(--border-light); border-radius: var(--radius-sm); padding: 0.5rem 0.65rem; font-size: 12.5px; }
 .pheno-add-select { padding: 0.28rem 2rem 0.28rem 0.55rem; border: 1px solid var(--border-med); border-radius: 4px; font-size: 12px; background-color: #ffffff; }
+.pheno-donor-toolbar { flex-direction: column; align-items: stretch; gap: 0.5rem; background: var(--bg-subtle); }
+.pheno-donor-bar-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem 0.75rem; flex-wrap: wrap; }
+.pheno-donor-bar-title { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); }
+.pheno-donor-chips { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+.pheno-donor-chip {
+  display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.28rem 0.42rem 0.28rem 0.55rem; background: #ffffff;
+  border: 1px solid var(--border-med); border-radius: var(--radius-sm); flex-wrap: wrap; max-width: 100%;
+}
+.pheno-donor-idx { font-size: 11.5px; font-weight: 700; color: var(--primary); white-space: nowrap; }
+.pheno-donor-unit-inp {
+  width: 178px; max-width: 100%; padding: 0.24rem 0.45rem; border: 1px solid var(--border-med); border-radius: 4px;
+  font-family: var(--font-mono); font-size: 12px; font-weight: 600; background: #ffffff; color: var(--text-main);
+}
+.pheno-donor-unit-inp:focus { outline: none; border-color: var(--ink-blue); box-shadow: 0 0 0 2px rgba(29, 78, 216, 0.14); }
+.pheno-donor-abo-sel {
+  padding: 0.24rem 1.8rem 0.24rem 0.45rem; border: 1px solid var(--border-med); border-radius: 4px;
+  font-size: 12px; font-weight: 600; background-color: #ffffff; color: var(--text-main); min-width: 92px;
+}
+.pheno-donor-abo-sel:focus { outline: none; border-color: var(--ink-blue); box-shadow: 0 0 0 2px rgba(29, 78, 216, 0.14); }
+.pheno-donor-del-btn { padding: 0.2rem 0.42rem; font-size: 11.5px; line-height: 1.1; }
+.pheno-donor-row-label { display: flex; align-items: center; justify-content: space-between; gap: 0.35rem; }
+.pheno-row-del-btn {
+  border: 1px solid transparent; background: transparent; color: var(--text-light); border-radius: 4px; cursor: pointer;
+  padding: 0.08rem 0.3rem; font-size: 11.5px; font-weight: 700; line-height: 1.1; flex-shrink: 0; transition: all 0.12s ease;
+}
+.pheno-row-del-btn:hover { color: var(--ortho-red); background: var(--err-bg); border-color: var(--err-border); }
+.btn-inline-link {
+  border: none; background: transparent; color: var(--primary); font-size: 11px; font-weight: 700; cursor: pointer;
+  padding: 0.05rem 0.3rem; border-radius: 4px; text-transform: none; letter-spacing: 0;
+}
+.btn-inline-link:hover { background: var(--ink-blue-soft); text-decoration: underline; }
 .eligibility-bar {
   margin-top: 0.65rem; padding: 0.48rem 0.75rem; border-radius: var(--radius-sm); background: var(--bg-subtle);
   border: 1px solid var(--border-light); display: flex; align-items: center; justify-content: space-between; gap: 0.55rem 0.75rem; flex-wrap: wrap;
@@ -516,6 +549,7 @@ table.abo-table td.abo-interp-cell.is-err { background: #fef2f2; }
   margin-top: 0.7rem; padding: 0.55rem 0.85rem; border-radius: var(--radius-sm); font-size: 12.5px;
   display: flex; align-items: center; justify-content: space-between; gap: 0.65rem; flex-wrap: wrap;
 }
+.ts-callout > div:first-child, .ts-callout > span:first-child { flex: 1 1 320px; min-width: 0; }
 .ts-callout-ok { background: var(--ok-bg); border: 1px solid var(--ok-border); color: var(--ok-text); }
 .ts-callout-warn { background: var(--warn-bg); border: 1px solid var(--warn-border); color: var(--warn-text); }
 .ts-callout-err { background: var(--err-bg); border: 1px solid var(--err-border); color: var(--err-text); }
@@ -565,6 +599,48 @@ table.screen-ws-table .badge { white-space: nowrap; }
 .ts-screen-antigram-wrap {
   margin-top: 0.75rem; border: 1px solid var(--border-med); border-radius: var(--radius-sm); overflow: hidden; background: #ffffff;
 }
+
+/* 8E. DIRECT ANTIGLOBULIN TEST (DAT) & DIFFERENTIAL DAT */
+table.dat-table { width: 100%; min-width: 620px; border-collapse: collapse; font-size: 12.5px; }
+table.dat-table th, table.dat-table td {
+  border-bottom: 1px solid var(--border-med); border-right: 1px solid var(--border-light); padding: 0.46rem 0.6rem; vertical-align: middle;
+}
+table.dat-table th:last-child, table.dat-table td:last-child { border-right: none; }
+table.dat-table tbody tr:last-child td { border-bottom: none; }
+table.dat-table thead th {
+  background: #f1f5f9; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); text-align: left;
+  white-space: nowrap;
+}
+table.dat-table thead th.dat-phase-col, table.dat-table td.dat-phase-col { text-align: center; width: 116px; padding: 0.18rem 0.3rem; }
+table.dat-table thead th.dat-phase-col { background: #0f4c81; color: #ffffff; }
+table.dat-table tr.row-positive td { background: var(--pos-yellow-soft); }
+table.dat-table tr.row-neg td { background: #f0fdf4; }
+table.dat-table tr.row-invalid-cc td { background: #fee2e2; color: var(--err-text); }
+table.dat-table tr.row-warn td { background: var(--warn-bg); }
+table.dat-table .badge { white-space: nowrap; }
+.dat-reagent-sub { display: block; font-size: 11px; color: var(--text-light); margin-top: 2px; }
+.dat-card-indicated { border-color: #f59e0b; }
+.dat-card-indicated > .card-header { background: var(--warn-bg); border-bottom-color: var(--warn-border); }
+.dat-card-invalid { border-color: #fca5a5; }
+.dat-hero { font-size: 18px; font-weight: 800; line-height: 1.25; color: var(--text-main); }
+.dat-hero.is-ok { color: var(--ok-text); }
+.dat-hero.is-pos { color: var(--ortho-red); }
+.dat-hero.is-warn { color: var(--warn-text); }
+.dat-hero.is-err { color: var(--err-text); }
+.dat-checklist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.32rem; font-size: 12.5px; }
+.dat-checklist li { display: flex; align-items: baseline; gap: 0.45rem; }
+.dat-step-dot {
+  display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; font-size: 10px;
+  font-weight: 800; flex-shrink: 0; background: #e2e8f0; color: #475569;
+}
+.dat-step-dot.is-done { background: #10b981; color: #ffffff; }
+.dat-step-dot.is-next { background: #f59e0b; color: #ffffff; }
+.dat-step-dot.is-err { background: #dc2626; color: #ffffff; }
+.dat-step-dot.is-skip { background: #f1f5f9; color: #94a3b8; }
+#xmEligibilityAlert:not(:empty) { margin-bottom: 0.75rem; }
+#xmEligibilityAlert .ts-callout { margin-top: 0; }
+#datAcNotice:not(:empty) { margin-bottom: 0.75rem; }
+#datAcNotice .ts-callout { margin-top: 0; }
 
 /* 9. ANTIGRAM LIBRARY TAB (FIXED TABLE LAYOUT SO NESTED GRIDS SCROLL CLEANLY) */
 .library-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.85rem; }
@@ -661,6 +737,13 @@ table.antigram.sc-picker-table td.sc-homo-hit { color: var(--ink-blue); font-wei
 .sc-col-done { color: #94a3b8 !important; font-size: 11px !important; }
 
 /* 9B. SETTINGS TAB & COMPOSABLE EXCLUSION RULE BUILDER */
+.settings-group { display: flex; flex-direction: column; gap: 0.75rem; }
+.settings-group-heading {
+  font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-light);
+  padding: 0.15rem 0.15rem 0.2rem; border-bottom: 1px solid var(--border-med); display: flex; align-items: center;
+  justify-content: space-between; gap: 0.5rem;
+}
+.settings-group + .settings-group { margin-top: 0.35rem; }
 .settings-action-bar {
   position: sticky; top: calc(var(--sticky-top-offset) + 8px); z-index: 30; background: var(--bg-surface); border: 1px solid var(--border-med);
   border-radius: var(--radius-md); padding: 0.65rem 1rem; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
@@ -797,10 +880,10 @@ table.antigram.sc-picker-table td.sc-homo-hit { color: var(--ink-blue); font-wei
   @page { size: landscape; margin: 0.28in; }
   html, body { background: #ffffff; color: #0f172a; font-size: 9px; line-height: 1.25; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .app-header, .patient-summary-bar, .no-print, .quick-grade-bar, .toast-container, .modal-backdrop { display: none !important; }
-  #tab-settings, #tab-library { display: none !important; }
+  #tab-settings { display: none !important; }
   #tab-type-screen { display: flex !important; }
-  #tab-investigation { display: flex !important; }
-  #tab-investigation.print-skip-empty { display: none !important; }
+  #tab-investigation, #tab-crossmatch, #tab-dat { display: flex !important; }
+  #tab-investigation.print-skip-empty, #tab-crossmatch.print-skip-empty, #tab-dat.print-skip-empty { display: none !important; }
   .print-hide-duplicate { display: none !important; }
   .custom-rules-note { margin: 0.28rem 0.55rem 0; padding: 0.22rem 0.45rem; font-size: 7.8px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .print-header {
@@ -886,9 +969,9 @@ table.antigram.sc-picker-table td.sc-homo-hit { color: var(--ink-blue); font-wei
   table.pheno-table th, table.pheno-table td { padding: 0.16rem 0.3rem; }
   .tube-hint { font-size: 7px; padding: 0 2px; }
   .xm-table-wrap, .ts-table-wrap { overflow: visible !important; }
-  table.xm-table, table.abo-table, table.screen-ws-table { min-width: 0 !important; font-size: 8px; }
-  table.xm-table th, table.xm-table td, table.abo-table th, table.abo-table td, table.screen-ws-table th, table.screen-ws-table td, table.weakd-table th, table.weakd-table td { padding: 0.18rem 0.3rem; }
-  table.xm-table thead th.xm-phase-col, table.screen-ws-table thead th.sw-phase-col { background: #0f4c81 !important; color: #ffffff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  table.xm-table, table.abo-table, table.screen-ws-table, table.dat-table { min-width: 0 !important; font-size: 8px; }
+  table.xm-table th, table.xm-table td, table.abo-table th, table.abo-table td, table.screen-ws-table th, table.screen-ws-table td, table.weakd-table th, table.weakd-table td, table.dat-table th, table.dat-table td { padding: 0.18rem 0.3rem; }
+  table.xm-table thead th.xm-phase-col, table.screen-ws-table thead th.sw-phase-col, table.dat-table thead th.dat-phase-col { background: #0f4c81 !important; color: #ffffff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .rxn-readonly { height: 16px; font-size: 8px; }
   .badge { padding: 0.1rem 0.38rem; font-size: 7.5px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .fu-tag, .val-item, .result-box, .followup-header, .pheno-qc-banner, .ts-callout, .antigram-doc-strip { -webkit-print-color-adjust: exact; print-color-adjust: exact; }

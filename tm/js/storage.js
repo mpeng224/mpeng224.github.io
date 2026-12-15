@@ -2,7 +2,7 @@
   "use strict";
 
   const {
-    isPlainObj, addIssue, makeEmptyAboRhTyping,
+    isPlainObj, addIssue, makeEmptyAboRhTyping, makeEmptyDat,
     Config, Utils, CE, SCREEN_STATUS_MAP,
   } = TM;
 
@@ -270,7 +270,8 @@
     },
     exportInvestigationCsv(caseState, res, settings) {
       const pt = caseState.patient, rows = [], abo = res.aboRhResult, t = caseState.aboRhTyping || makeEmptyAboRhTyping();
-      if (!res.panelLot && !res.screenLot && !abo.hasAnyEntry) return false;
+      const datRes = res.datResult || { hasAnyEntry: false };
+      if (!res.panelLot && !res.screenLot && !abo.hasAnyEntry && !datRes.hasAnyEntry && (res.crossmatchResult?.unitResults?.length || 0) === 0) return false;
       const rowFlag = rxns => CE.isRowInvalid(rxns) ? "INVALID" : CE.isCellValidPositive(rxns) ? "*" : "";
       const pushCellRows = (cells, cellAntigens, cellPhases, markings) => {
         cells.forEach(c => rows.push([
@@ -370,12 +371,33 @@
       }
       const xm = res.crossmatchResult;
       if (xm && xm.unitResults.length > 0) {
-        rows.push([`IAT CROSSMATCH (${xm.method})`], ["Donor Unit #", "Donor ABO/Rh", "Required Phenotypes", ...xm.phases, "Xmatch Compat", "Notes"]);
+        const xmHeading = xm.methodType === "IS" ? "IMMEDIATE SPIN (IS) CROSSMATCH" : `IAT CROSSMATCH (${xm.method})`;
+        rows.push(
+          [xmHeading, "History of Irregular Ab", xm.historyOfIrregularAb ? "Yes" : "No", "IS XM Eligible", xm.isEligible ? "Yes" : "No"],
+          ["Donor Unit #", "Donor ABO/Rh", "Required Phenotypes", ...xm.phases, "Xmatch Compat", "Notes"],
+        );
         xm.unitResults.forEach(ur => rows.push([
           ur.unit.unitNumber || ur.unitLabel, ur.unit.aboRh || "",
           ur.reqPhenos.map(p => `${p.antigen}: ${p.label}`).join("; ") || "None required",
           ...xm.phases.map(p => ur.reactions[p] ?? ""), ur.compat, [...ur.reasons, ...ur.warnings].join("; "),
         ]));
+        rows.push([]);
+      }
+      if (datRes.hasAnyEntry) {
+        const d = caseState.dat || makeEmptyDat();
+        rows.push(
+          ["DIRECT ANTIGLOBULIN TEST (DAT)", "DAT Interpretation", datRes.interpretation],
+          ["Tube / Reagent", "Immediate", "Five Minutes (RT)", "Check Cells (CC)", "Status"],
+          ["Polyspecific AHG (poly)", d.poly?.imm ?? "", d.poly?.fiveMin ?? "", d.poly?.cc ?? "", datRes.polyStatus],
+          ["Saline Control (sal)", d.saline?.imm ?? "", d.saline?.fiveMin ?? "", "N/A", datRes.salStatus],
+        );
+        if (datRes.diffActive) {
+          rows.push(
+            ["Differential DAT — Anti-IgG", d.igg?.imm ?? "", "N/A", d.igg?.cc ?? "", datRes.iggStatus],
+            ["Differential DAT — Anti-C3", d.c3?.imm ?? "", d.c3?.fiveMin ?? "", d.c3?.cc ?? "", datRes.c3Status],
+          );
+        }
+        rows.push([]);
       }
       const csvText = rows.map(r => r.map(Utils.csvEscape).join(",")).join("\n") + "\n";
       const tsSlug = pt.tsNumber.trim() ? `TS${pt.tsNumber.trim()}` : "";
@@ -426,7 +448,19 @@
           ro3: Object.fromEntries(Object.entries(res.ro3).map(([ag, r]) => [CE.formatSuspectedAntibodyText(ag, r.met), { met: r.met, posCells: r.allPos, negCells: r.allNeg }])),
           crossmatch: {
             method: res.crossmatchResult.method,
+            methodType: res.crossmatchResult.methodType,
+            historyOfIrregularAb: res.crossmatchResult.historyOfIrregularAb,
+            isEligible: res.crossmatchResult.isEligible,
             units: res.crossmatchResult.unitResults.map(u => ({ unitNumber: u.unit.unitNumber, aboRh: u.unit.aboRh, compat: u.compat, reasons: u.reasons, warnings: u.warnings })),
+          },
+          dat: {
+            hasAnyEntry: res.datResult.hasAnyEntry,
+            overallStatus: res.datResult.overallStatus,
+            interpretation: res.datResult.interpretation,
+            polyStatus: res.datResult.polyStatus,
+            diffActive: res.datResult.diffActive,
+            iggStatus: res.datResult.iggStatus,
+            c3Status: res.datResult.c3Status,
           },
           validationIssues: res.issues.map(({ severity, location, message }) => ({ severity, location, message })),
         },

@@ -3,7 +3,7 @@
 
   const {
     hasOwn, lowTrim, addIssue,
-    makeEmptyAboRhTyping, makeEmptyPhenoCard, ruleOf,
+    makeEmptyAboRhTyping, makeEmptyPhenoCard, makeEmptyDat, ruleOf,
     Config, Utils,
   } = TM;
 
@@ -147,7 +147,7 @@
       const low = lowTrim(grade);
       if (Config.NOT_TESTED_GRADES.has(low)) return null;
       if (Config.NEGATIVE_REACTION_GRADES.has(low)) return 0;
-      if (["w", "wk", "+w", "w+", "±", "+/-", "0.5", "m+", "+m"].includes(low)) return 0.5;
+      if (["w", "wk", "wk+", "+w", "w+", "±", "+/-", "0.5", "m+", "+m"].includes(low)) return 0.5;
       if (["1", "1+", "1s", "1w"].includes(low)) return 1;
       if (["2", "2+", "2s", "2w"].includes(low)) return 2;
       if (["3", "3+", "3s", "3w"].includes(low)) return 3;
@@ -617,25 +617,55 @@
       if (ptRh === "Neg" && dnRh === "Pos") return { status: "compatible_non_identical", message: `Non-identical Rh: D+ donor (${dn}) for D− patient (${pt})` };
       return { status: "compatible_non_identical", message: `Non-identical but ABO-compatible (${dn} for ${pt})` };
     },
-    evaluateCrossmatch(caseState, requiredAntigens, phenoResults, issues, patientAboRhOverride = null) {
+    evaluateCrossmatch(caseState, requiredAntigens, phenoResults, issues, patientAboRhOverride = null, screenStatus = "awaiting") {
       const method = Config.XM_METHODS[caseState.crossmatch?.method] ? caseState.crossmatch.method : "LISS";
       const methodInfo = Config.XM_METHODS[method], phases = methodInfo.phases, units = caseState.donorUnits || [];
+      const isIsMethod = methodInfo.type === "IS";
+      const historyOfIrregularAb = Boolean(caseState.crossmatch?.historyOfIrregularAb);
       const effectivePatientAboRh = patientAboRhOverride !== null ? patientAboRhOverride : (caseState.patient.aboRh || "");
-      if (units.length > 0 && !String(effectivePatientAboRh || "").trim()) {
-        addIssue(issues, "WARNING", "IAT Crossmatch", "Patient ABO/Rh is not resolved in Type & Screen; donor ABO/Rh compatibility cannot be verified.", { tab: "type-screen", selector: "[data-abo-table]" });
+
+      const isIneligibleBlockers = [];
+      const isPendingReasons = [];
+      if (historyOfIrregularAb) isIneligibleBlockers.push("Patient has a history of irregular antibodies");
+      if (screenStatus === "positive") isIneligibleBlockers.push("Antibody Screen is Positive");
+      else if (screenStatus === "invalid") isIneligibleBlockers.push("Antibody Screen is Invalid");
+      else if (screenStatus === "incomplete") isPendingReasons.push("Antibody Screen is Incomplete");
+      else if (screenStatus !== "negative") isPendingReasons.push("Antibody Screen is not yet completed");
+      if (requiredAntigens.length > 0) isIneligibleBlockers.push(`Antigen-negative units required (${requiredAntigens.join(", ")})`);
+      const isEligible = isIneligibleBlockers.length === 0 && isPendingReasons.length === 0;
+
+      if (isIsMethod && isIneligibleBlockers.length > 0 && (units.length > 0 || historyOfIrregularAb || screenStatus === "positive" || requiredAntigens.length > 0)) {
+        addIssue(issues, "ERROR", "Immediate Spin Crossmatch",
+          `Patient is NOT eligible for Immediate Spin (IS) Crossmatch (${isIneligibleBlockers.join("; ")}). Perform an IAT Crossmatch (Saline SIAT, LISS, or PEG).`,
+          { tab: "crossmatch", id: "xmMethodSelect" });
+      } else if (isIsMethod && isPendingReasons.length > 0 && units.length > 0) {
+        addIssue(issues, "WARNING", "Immediate Spin Crossmatch",
+          `Immediate Spin (IS) Crossmatch requires a Negative Antibody Screen (${isPendingReasons.join("; ")}) — complete Antibody Screen in Type & Screen.`,
+          { tab: "type-screen", id: "screenWorksheetContainer" });
       }
+      if (units.length > 0 && !String(effectivePatientAboRh || "").trim()) {
+        addIssue(issues, "WARNING", isIsMethod ? "Immediate Spin Crossmatch" : "IAT Crossmatch",
+          "Patient ABO/Rh is not resolved in Type & Screen; donor ABO/Rh compatibility cannot be verified.",
+          { tab: "type-screen", selector: "[data-abo-table]" });
+      }
+
       const unitResults = units.map((unit, idx) => {
         const unitLabel = unit.unitNumber.trim() || `Donor #${idx + 1}`, loc = `Crossmatch (${unitLabel})`;
         const reactions = Object.fromEntries(phases.map(p => [p, unit.reactions?.[p] ?? ""]));
         const hasXmEntry = CE.hasAnyRowEntry(reactions);
-        const xmTargetBase = { tab: "investigation", scope: "xm", rowType: "donor", cellId: unit.id };
+        const xmTargetBase = { tab: "crossmatch", scope: "xm", rowType: "donor", cellId: unit.id };
         if (hasXmEntry) {
           phases.forEach(p => CE.validateReactionGrade(reactions[p], `${loc} [${p}]`, issues, { ...xmTargetBase, phase: p }));
           CE.validateRowCompletenessAndCheckCells(reactions, phases, loc, issues, xmTargetBase);
+          if (isIsMethod && CE.parseReactionStrength(reactions["I.S."]) === 0.5) {
+            addIssue(issues, "WARNING", `${loc} [I.S.]`,
+              "Immediate Spin (IS) crossmatch is read macroscopically only (0, 1+, 2+, 3+, 4+, or H) per SOP — confirm macroscopic grading.",
+              { ...xmTargetBase, phase: "I.S." });
+          }
         }
-        if (!unit.unitNumber.trim()) addIssue(issues, "WARNING", loc, "Full donor unit number is not entered.", { tab: "investigation", focusKey: `xm:${unit.id}:unitNumber` });
+        if (!unit.unitNumber.trim()) addIssue(issues, "WARNING", loc, "Full donor unit number is not entered.", { tab: "crossmatch", focusKey: `xm:${unit.id}:unitNumber` });
         const aboCheck = CE.evaluateAboRhCompatibility(effectivePatientAboRh, unit.aboRh);
-        const xmAboTarget = { tab: "investigation", selector: `select[data-xm-unit="${unit.id}"][data-xm-field="aboRh"]` };
+        const xmAboTarget = { tab: "crossmatch", selector: `select[data-xm-unit="${unit.id}"][data-xm-field="aboRh"]` };
         if (aboCheck.status === "abo_incompatible") addIssue(issues, "ERROR", loc, aboCheck.message, xmAboTarget);
         else if (aboCheck.status === "compatible_non_identical") addIssue(issues, "WARNING", loc, `${aboCheck.message} (SOP recommends identical ABO/Rh).`, xmAboTarget);
         else if (!String(unit.aboRh || "").trim()) addIssue(issues, "WARNING", loc, "Donor ABO/Rh is not selected.", xmAboTarget);
@@ -661,8 +691,8 @@
         if (missingDonorAgs.length > 0) {
           const firstPending = missingDonorItems.find(p => p.status === "pending");
           const phenoTarget = firstPending
-            ? { tab: "investigation", scope: `pheno:${firstPending.antigen}`, rowType: "donor", cellId: unit.id, phase: "result", fallbackSelector: `[data-xm-row="${unit.id}"] [data-xm-pheno-td]` }
-            : { tab: "investigation", selector: `[data-xm-row="${unit.id}"] [data-xm-pheno-td]` };
+            ? { tab: "investigation", scope: `pheno:${firstPending.antigen}`, rowType: "donor", cellId: unit.id, phase: "result", fallbackId: "phenotypeContainer" }
+            : { tab: "investigation", id: "phenotypeContainer" };
           addIssue(issues, "WARNING", loc, `Donor phenotyping required for ${missingDonorAgs.join(", ")} (antigen-negative unit required).`, phenoTarget);
         }
 
@@ -674,30 +704,356 @@
         if (xmInvalid || phenoInvalidOrQcFail.length > 0 || phenoCcMissing.length > 0) {
           compat = "Invalid";
           if (aboCheck.status === "missing") warnings.push(aboCheck.message);
-          if (xmInvalid) reasons.push(xmCcStatus === "missing" ? "XM Check Cells Required" : "Invalid XM / Check Cells < 2+");
+          if (isIsMethod && isIneligibleBlockers.length > 0) warnings.push("IS XM Ineligible — IAT Required");
+          if (xmInvalid) reasons.push(xmCcStatus === "missing" ? "XM Check Cells Required" : isIsMethod ? "Invalid IS XM Grade" : "Invalid XM / Check Cells < 2+");
           if (phenoCcMissing.length > 0) reasons.push(`Phenotype CC required (${phenoCcMissing.map(p => p.antigen).join(", ")})`);
           if (phenoInvalidOrQcFail.length > 0) reasons.push(`Phenotype QC/CC invalid (${phenoInvalidOrQcFail.map(p => p.antigen).join(", ")})`);
         } else if (aboCheck.status === "abo_incompatible" || xmPos || phenoPosList.length > 0) {
           compat = "No";
           if (aboCheck.status === "missing") warnings.push(aboCheck.message);
+          if (isIsMethod && isIneligibleBlockers.length > 0) warnings.push("IS XM Ineligible — IAT Required");
           if (aboCheck.status === "abo_incompatible") reasons.push("ABO Incompatible");
-          if (xmPos) reasons.push("XM Reactive");
-          if (phenoPosList.length > 0) reasons.push(`Donor Ag+ (${phenoPosList.map(p => p.antigen).join(", ")})`);
-        } else if (!xmNeg || phenoPendingList.length > 0 || aboCheck.status === "missing") {
+          if (xmPos) reasons.push(isIsMethod ? "IS XM Reactive" : "XM Reactive");
+          if (phenoPosList.length > 0) {
+            reasons.push(`Donor Ag+ (${phenoPosList.map(p => p.antigen).join(", ")})`);
+            if (!isIsMethod && !hasXmEntry) warnings.push("Per SOP, also perform IAT XM even when donor is Ag+");
+          }
+        } else if (isIsMethod && isIneligibleBlockers.length > 0) {
+          compat = "Invalid";
+          reasons.push("IS XM Not Eligible — IAT Required");
+          if (aboCheck.status === "missing") warnings.push(aboCheck.message);
+        } else if (!xmNeg || phenoPendingList.length > 0 || aboCheck.status === "missing" || (isIsMethod && isPendingReasons.length > 0)) {
           compat = "Pending";
           if (aboCheck.status === "missing") {
             const mPt = !String(effectivePatientAboRh || "").trim(), mDn = !String(unit.aboRh || "").trim();
             reasons.push(mPt && mDn ? "Patient & Donor ABO/Rh required" : mPt ? "Patient ABO/Rh required" : "Donor ABO/Rh required");
           }
-          if (!xmNeg) reasons.push("Awaiting XM reactions");
+          if (isIsMethod && isPendingReasons.length > 0) reasons.push("Negative Screen required for IS XM");
+          if (!xmNeg) reasons.push(isIsMethod ? "Awaiting IS XM reaction" : "Awaiting XM reactions");
           if (phenoPendingList.length > 0) reasons.push(`Pending phenotype: ${phenoPendingList.map(p => p.antigen).join(", ")}`);
         } else {
           compat = "Yes";
-          reasons.push(requiredAntigens.length > 0 ? "XM Negative & Ag−" : "XM Negative");
+          if (isIsMethod) reasons.push("IS XM Negative (Compatible)");
+          else {
+            reasons.push(requiredAntigens.length > 0 ? "IAT XM Negative & Ag−" : "IAT XM Negative");
+            if (historyOfIrregularAb && requiredAntigens.length === 0) {
+              warnings.push("History of irregular Ab: confirm unit is Ag− for historical specificities");
+            }
+          }
         }
         return { unit, unitLabel, reactions, hasXmEntry, xmInvalid, xmPos, xmNeg, aboCheck, reqPhenos, compat, reasons, warnings };
       });
-      return { method, methodRef: methodInfo.ref, phases, requiredAntigens, unitResults };
+      return {
+        method, methodType: methodInfo.type, methodCode: methodInfo.code, methodRef: methodInfo.ref, phases,
+        historyOfIrregularAb, screenStatus, isEligible, isIneligibleBlockers, isPendingReasons, requiredAntigens, unitResults,
+      };
+    },
+
+    /* Direct Antiglobulin Test (DAT) & Differential DAT Engine */
+    hasAnyDatEntry(dat) {
+      if (!dat || typeof dat !== "object") return false;
+      const vals = [
+        dat.poly?.imm, dat.poly?.fiveMin, dat.poly?.cc,
+        dat.saline?.imm, dat.saline?.fiveMin,
+        dat.igg?.imm, dat.igg?.cc,
+        dat.c3?.imm, dat.c3?.fiveMin, dat.c3?.cc,
+      ];
+      return Boolean(dat.diffPerformed) || vals.some(v => !Config.NOT_TESTED_GRADES.has(lowTrim(v)));
+    },
+    evaluateDat(caseState, issues) {
+      const d = caseState.dat || makeEmptyDat();
+      const poly = d.poly || {}, sal = d.saline || {}, igg = d.igg || {}, c3 = d.c3 || {};
+      const fieldErrors = {};
+      const datTarget = (rowType, phase) => ({
+        tab: "dat", scope: "dat", rowType,
+        cellId: rowType === "poly" ? "POLY" : rowType === "saline" ? "SAL" : rowType === "igg" ? "IGG" : "C3",
+        phase,
+      });
+      const parseField = (raw, key, loc, target) => {
+        const s = CE.parseReactionStrength(raw);
+        if (s === "invalid") {
+          fieldErrors[key] = true;
+          CE.validateReactionGrade(raw, loc, issues, target);
+        }
+        return s;
+      };
+      const isPos = s => s !== null && s !== "invalid" && s !== 0;
+
+      const sPolyImm = parseField(poly.imm, "polyImm", "DAT Polyspecific [Immediate]", datTarget("poly", "imm"));
+      const sPoly5 = parseField(poly.fiveMin, "polyFiveMin", "DAT Polyspecific [Five Minutes]", datTarget("poly", "fiveMin"));
+      const sPolyCc = parseField(poly.cc, "polyCc", "DAT Polyspecific [Check Cells]", datTarget("poly", "cc"));
+      const sSalImm = parseField(sal.imm, "salImm", "DAT Saline Control [Immediate]", datTarget("saline", "imm"));
+      const sSal5 = parseField(sal.fiveMin, "salFiveMin", "DAT Saline Control [Five Minutes]", datTarget("saline", "fiveMin"));
+
+      const sIggImm = parseField(igg.imm, "iggImm", "Differential DAT Anti-IgG [Immediate]", datTarget("igg", "imm"));
+      const sIggCc = parseField(igg.cc, "iggCc", "Differential DAT Anti-IgG [Check Cells]", datTarget("igg", "cc"));
+      const sC3Imm = parseField(c3.imm, "c3Imm", "Differential DAT Anti-C3 [Immediate]", datTarget("c3", "imm"));
+      const sC35 = parseField(c3.fiveMin, "c3FiveMin", "Differential DAT Anti-C3 [Five Minutes]", datTarget("c3", "fiveMin"));
+      const sC3Cc = parseField(c3.cc, "c3Cc", "Differential DAT Anti-C3 [Check Cells]", datTarget("c3", "cc"));
+
+      const hasAnyPoly = [sPolyImm, sPoly5, sPolyCc, sSalImm, sSal5].some(s => s !== null);
+      const hasAnyDiffEntry = [sIggImm, sIggCc, sC3Imm, sC35, sC3Cc].some(s => s !== null);
+      const hasAnyEntry = hasAnyPoly || hasAnyDiffEntry || Boolean(d.diffPerformed);
+
+      let polyStatus = "awaiting", polyNote = "Enter Immediate Poly & Saline Control";
+      let salStatus = "awaiting", polyCcStatus = "not_required";
+      let polyFiveMinNeeded = false, polyCcNeeded = false;
+      let diffIndicated = false, salinePositive = false;
+
+      if (hasAnyPoly) {
+        if ([sPolyImm, sPoly5, sPolyCc, sSalImm, sSal5].includes("invalid")) {
+          polyStatus = "invalid_grade"; polyNote = "Invalid reaction grade entered";
+          if (sSalImm === "invalid" || sSal5 === "invalid") salStatus = "invalid";
+        } else if (sPolyImm === null || sSalImm === null) {
+          polyStatus = "incomplete";
+          if (sPolyImm === null) fieldErrors.polyImm = true;
+          if (sSalImm === null) { fieldErrors.salImm = true; salStatus = "incomplete"; }
+          polyNote = sPolyImm === null ? "Missing Polyspecific Immediate" : "Missing Saline Control Immediate";
+          addIssue(issues, "ERROR", "DAT (Immediate)", "Both Polyspecific AHG and Saline Control Immediate results are required.",
+            datTarget(sPolyImm === null ? "poly" : "saline", "imm"));
+        } else if (isPos(sSalImm)) {
+          salinePositive = true; salStatus = "positive"; polyStatus = "saline_positive";
+          polyNote = "Saline Control positive at Immediate — Unable to report";
+          addIssue(issues, "WARNING", "DAT (Saline Control)",
+            "Saline Control reacted positive at Immediate — confirm reagents and sample were added to the correct tubes. Repeat if error suspected; otherwise report DAT as 'Unable to report'. No additional testing required.",
+            datTarget("saline", "imm"));
+          if (sPolyCc !== null && CE.isPositiveReaction(poly.cc)) {
+            addIssue(issues, "WARNING", "DAT (Check Cells)", "Check Cells are not required when Saline Control is positive.", datTarget("poly", "cc"));
+          }
+        } else if (isPos(sPolyImm)) {
+          salStatus = "negative"; polyStatus = "positive_imm"; diffIndicated = true;
+          polyNote = "Positive at Immediate (Saline Control 0) — Proceed to Differential DAT";
+          if (sPoly5 !== null || sSal5 !== null) {
+            addIssue(issues, "WARNING", "DAT (5-Minute RT)", "5-minute RT incubation is only performed when both Polyspecific AHG and Saline Control are negative at Immediate.",
+              datTarget(sPoly5 !== null ? "poly" : "saline", "fiveMin"));
+          }
+          if (sPolyCc !== null && CE.isPositiveReaction(poly.cc)) {
+            polyCcStatus = "unnecessary_positive";
+            addIssue(issues, "WARNING", "DAT (Check Cells)", "Check Cells are not added to a positive Polyspecific AHG tube.", datTarget("poly", "cc"));
+          }
+        } else {
+          // Both Poly and Saline Control are 0 at Immediate -> 5-minute RT incubation required for BOTH tubes
+          polyFiveMinNeeded = true;
+          if (sPoly5 === null && sSal5 === null) {
+            polyStatus = "five_min_pending"; salStatus = "five_min_pending";
+            fieldErrors.polyFiveMin = true; fieldErrors.salFiveMin = true;
+            polyNote = "Incubate both Poly & Saline Control 5 min at RT";
+            addIssue(issues, "ERROR", "DAT (5-Minute RT)",
+              "Polyspecific AHG and Saline Control are negative (0) at Immediate — incubate BOTH tubes for 5 minutes at RT, re-read macroscopically & microscopically, and record in the Five Minutes column.",
+              datTarget("poly", "fiveMin"));
+          } else if (sPoly5 === null || sSal5 === null) {
+            polyStatus = "incomplete";
+            if (sPoly5 === null) fieldErrors.polyFiveMin = true;
+            if (sSal5 === null) { fieldErrors.salFiveMin = true; salStatus = "incomplete"; }
+            polyNote = sPoly5 === null ? "Missing Poly 5-Minute result" : "Missing Saline Control 5-Minute result";
+            addIssue(issues, "ERROR", "DAT (5-Minute RT)",
+              "Saline Control must be incubated and read in parallel with Polyspecific AHG at 5 minutes.",
+              datTarget(sPoly5 === null ? "poly" : "saline", "fiveMin"));
+          } else if (isPos(sSal5)) {
+            salinePositive = true; salStatus = "positive"; polyStatus = "saline_positive";
+            polyNote = "Saline Control positive at 5 minutes — Unable to report";
+            addIssue(issues, "WARNING", "DAT (Saline Control)",
+              "Saline Control reacted positive at 5 minutes — confirm no procedural error (repeat if suspected); if no error suspected, report DAT as 'Unable to report'. No additional testing required.",
+              datTarget("saline", "fiveMin"));
+            if (sPolyCc !== null && CE.isPositiveReaction(poly.cc)) {
+              addIssue(issues, "WARNING", "DAT (Check Cells)", "Check Cells are not required when Saline Control is positive.", datTarget("poly", "cc"));
+            }
+          } else if (isPos(sPoly5)) {
+            salStatus = "negative"; polyStatus = "positive_5min"; diffIndicated = true;
+            polyNote = "Positive at 5 minutes (Saline Control 0) — Proceed to Differential DAT";
+            if (sPolyCc !== null && CE.isPositiveReaction(poly.cc)) {
+              polyCcStatus = "unnecessary_positive";
+              addIssue(issues, "WARNING", "DAT (Check Cells)", "Check Cells are not added to a positive Polyspecific AHG tube.", datTarget("poly", "cc"));
+            }
+          } else {
+            // Both Poly and Saline Control still 0 at 5 minutes -> Check Cells required on negative Poly tube
+            salStatus = "negative"; polyCcNeeded = true;
+            if (sPolyCc === null) {
+              polyCcStatus = "missing"; polyStatus = "cc_missing"; fieldErrors.polyCc = true;
+              polyNote = "Add Check Cells to negative Poly tube (must be ≥ 2+)";
+              addIssue(issues, "ERROR", "DAT (Check Cells)",
+                "Add 1 drop of IgG-coated Check Cells to the negative Poly tube and record macroscopic result (must be ≥ 2+).",
+                datTarget("poly", "cc"));
+            } else if (!CE.isValidCheckCellGrade(poly.cc)) {
+              polyCcStatus = "invalid_low"; polyStatus = "invalid_cc"; fieldErrors.polyCc = true;
+              polyNote = "Poly Check Cells < 2+ — Invalid; repeat DAT testing";
+              addIssue(issues, "ERROR", "DAT (Check Cells)",
+                "Poly tube Check Cells are < 2+ — DAT results are invalid and testing must be repeated.",
+                datTarget("poly", "cc"));
+            } else {
+              polyCcStatus = "valid"; polyStatus = "negative";
+              polyNote = "Negative at Immediate & 5 min with valid Check Cells (≥ 2+)";
+            }
+          }
+        }
+      }
+
+      const diffActive = Boolean(diffIndicated || d.diffPerformed || hasAnyDiffEntry);
+      let iggStatus = "awaiting", iggCcStatus = "not_required", iggCcNeeded = false;
+      let c3Status = "awaiting", c3FiveMinNeeded = false, c3CcStatus = "not_required", c3CcNeeded = false;
+
+      if (diffActive) {
+        if (salinePositive && hasAnyDiffEntry) {
+          addIssue(issues, "WARNING", "Differential DAT", "Saline Control is positive — Differential DAT is not indicated unless testing is repeated.", { tab: "dat", selector: "[data-diff-dat-card]" });
+        } else if (polyStatus === "negative" && hasAnyDiffEntry) {
+          addIssue(issues, "WARNING", "Differential DAT", "Polyspecific DAT is Negative — Differential DAT is only indicated following a positive Polyspecific DAT.", { tab: "dat", selector: "[data-diff-dat-card]" });
+        }
+
+        if (!hasAnyDiffEntry && diffIndicated) {
+          addIssue(issues, "WARNING", "Differential DAT",
+            "Polyspecific DAT is positive — perform Differential DAT (monospecific Anti-IgG and Anti-C3) to determine final DAT interpretation.",
+            datTarget("igg", "imm"));
+        } else if (hasAnyDiffEntry || d.diffPerformed) {
+          if (sIggImm === "invalid" || sIggCc === "invalid") {
+            iggStatus = "invalid";
+          } else if (sIggImm === null) {
+            iggStatus = "awaiting";
+            if (hasAnyDiffEntry) {
+              fieldErrors.iggImm = true;
+              addIssue(issues, "ERROR", "Differential DAT (Anti-IgG)", "Enter monospecific Anti-IgG Immediate result.", datTarget("igg", "imm"));
+            }
+          } else if (isPos(sIggImm)) {
+            iggStatus = "positive";
+            if (sIggCc !== null && CE.isPositiveReaction(igg.cc)) {
+              iggCcStatus = "unnecessary_positive";
+              addIssue(issues, "WARNING", "Differential DAT (Anti-IgG CC)", "Check Cells are not required on a positive Anti-IgG tube.", datTarget("igg", "cc"));
+            }
+          } else {
+            // Anti-IgG is negative (0) -> Check Cells required (>= 2+)
+            iggCcNeeded = true;
+            if (sIggCc === null) {
+              iggCcStatus = "missing"; iggStatus = "cc_missing"; fieldErrors.iggCc = true;
+              addIssue(issues, "ERROR", "Differential DAT (Anti-IgG CC)",
+                "Anti-IgG is negative (0) — add 1 drop of IgG-coated Check Cells to the Anti-IgG tube (must be ≥ 2+).",
+                datTarget("igg", "cc"));
+            } else if (!CE.isValidCheckCellGrade(igg.cc)) {
+              iggCcStatus = "invalid_low"; iggStatus = "invalid_cc"; fieldErrors.iggCc = true;
+              addIssue(issues, "ERROR", "Differential DAT (Anti-IgG CC)",
+                "Anti-IgG Check Cells are < 2+ — repeat Differential DAT Anti-IgG testing.",
+                datTarget("igg", "cc"));
+            } else {
+              iggCcStatus = "valid"; iggStatus = "negative";
+            }
+          }
+
+          if (sC3Imm === "invalid" || sC35 === "invalid" || sC3Cc === "invalid") {
+            c3Status = "invalid";
+          } else if (sC3Imm === null) {
+            c3Status = "awaiting";
+            if (hasAnyDiffEntry) {
+              fieldErrors.c3Imm = true;
+              addIssue(issues, "ERROR", "Differential DAT (Anti-C3)", "Enter monospecific Anti-C3 Immediate result.", datTarget("c3", "imm"));
+            }
+          } else if (isPos(sC3Imm)) {
+            c3Status = "positive_imm";
+            if (sC35 !== null) {
+              addIssue(issues, "WARNING", "Differential DAT (Anti-C3 5-Min)", "5-minute RT incubation for Anti-C3 is only required when Anti-C3 Immediate is negative (0).", datTarget("c3", "fiveMin"));
+            }
+            if (sC3Cc !== null && CE.isPositiveReaction(c3.cc)) {
+              c3CcStatus = "unnecessary_positive";
+              addIssue(issues, "WARNING", "Differential DAT (Anti-C3 CC)", "Check Cells are not required on a positive Anti-C3 tube.", datTarget("c3", "cc"));
+            }
+          } else {
+            // Anti-C3 is negative (0) at Immediate -> 5-minute RT incubation required
+            c3FiveMinNeeded = true;
+            if (sC35 === null) {
+              c3Status = "five_min_pending"; fieldErrors.c3FiveMin = true;
+              addIssue(issues, "ERROR", "Differential DAT (Anti-C3 5-Min)",
+                "Anti-C3 is negative (0) at Immediate — incubate the C3 tube for 5 minutes at RT, re-read macroscopically & microscopically, and record in the Five Minutes column.",
+                datTarget("c3", "fiveMin"));
+            } else if (isPos(sC35)) {
+              c3Status = "positive_5min";
+              if (sC3Cc !== null && CE.isPositiveReaction(c3.cc)) {
+                c3CcStatus = "unnecessary_positive";
+                addIssue(issues, "WARNING", "Differential DAT (Anti-C3 CC)", "Check Cells are not required on a positive Anti-C3 tube.", datTarget("c3", "cc"));
+              }
+            } else {
+              // Anti-C3 still negative (0) at 5 minutes -> Check Cells required (>= 2+)
+              c3CcNeeded = true;
+              if (sC3Cc === null) {
+                c3CcStatus = "missing"; c3Status = "cc_missing"; fieldErrors.c3Cc = true;
+                addIssue(issues, "ERROR", "Differential DAT (Anti-C3 CC)",
+                  "Anti-C3 is negative (0) at 5 minutes — add Check Cells to the negative C3 tube (must be ≥ 2+).",
+                  datTarget("c3", "cc"));
+              } else if (!CE.isValidCheckCellGrade(c3.cc)) {
+                c3CcStatus = "invalid_low"; c3Status = "invalid_cc"; fieldErrors.c3Cc = true;
+                addIssue(issues, "ERROR", "Differential DAT (Anti-C3 CC)",
+                  "Anti-C3 Check Cells are < 2+ — repeat Differential DAT Anti-C3 testing.",
+                  datTarget("c3", "cc"));
+              } else {
+                c3CcStatus = "valid"; c3Status = "negative";
+              }
+            }
+          }
+        }
+      }
+
+      const iggPos = iggStatus === "positive", iggNeg = iggStatus === "negative";
+      const c3Pos = c3Status === "positive_imm" || c3Status === "positive_5min", c3Neg = c3Status === "negative";
+
+      let overallStatus = "awaiting", interpretation = "Awaiting DAT Reactions", nextStep = "Enter Polyspecific AHG and Saline Control Immediate results.";
+      if (!hasAnyEntry) {
+        overallStatus = "awaiting";
+      } else if (salinePositive) {
+        overallStatus = "unable_to_report";
+        interpretation = "Unable to report";
+        nextStep = "Confirm reagents/sample were added to correct tubes. Repeat if error suspected; if no error suspected, report as 'Unable to report' (no additional testing required).";
+      } else if (polyStatus === "invalid_grade" || polyStatus === "invalid_cc" || iggStatus === "invalid" || iggStatus === "invalid_cc" || c3Status === "invalid" || c3Status === "invalid_cc") {
+        overallStatus = "invalid";
+        interpretation = "Invalid — Repeat Testing";
+        nextStep = polyStatus === "invalid_cc" ? "Poly Check Cells < 2+ — repeat DAT testing."
+          : iggStatus === "invalid_cc" ? "Anti-IgG Check Cells < 2+ — repeat Differential DAT Anti-IgG testing."
+          : c3Status === "invalid_cc" ? "Anti-C3 Check Cells < 2+ — repeat Differential DAT Anti-C3 testing."
+          : "Correct invalid reaction grade(s) before interpreting.";
+      } else if (polyStatus === "negative" && !hasAnyDiffEntry) {
+        overallStatus = "negative";
+        interpretation = "Negative";
+        nextStep = "Polyspecific DAT negative (Immediate & 5 min, Saline Control 0, Check Cells ≥ 2+). Report DAT Interpretation as Negative.";
+      } else if (diffActive && (diffIndicated || (!hasAnyPoly && hasAnyDiffEntry))) {
+        if (iggPos && c3Neg) {
+          overallStatus = "positive_igg"; interpretation = "Positive due to IgG";
+          nextStep = "Monospecific Anti-IgG positive; Anti-C3 negative (Immediate & 5 min, CC ≥ 2+).";
+        } else if (iggNeg && c3Pos) {
+          overallStatus = "positive_c3"; interpretation = "Positive due to C3";
+          nextStep = "Monospecific Anti-IgG negative (CC ≥ 2+); Anti-C3 positive.";
+        } else if (iggPos && c3Pos) {
+          overallStatus = "positive_both"; interpretation = "Positive due to IgG and C3";
+          nextStep = "Both monospecific Anti-IgG and Anti-C3 are positive.";
+        } else if (iggNeg && c3Neg) {
+          overallStatus = "discrepancy"; interpretation = "Discrepancy — Poly Pos / Diff Neg";
+          nextStep = "Polyspecific AHG was positive, but both Anti-IgG (CC ≥ 2+) and Anti-C3 (Imm & 5 min, CC ≥ 2+) are negative. Verify reagents and repeat testing.";
+          if (diffIndicated) {
+            addIssue(issues, "ERROR", "DAT Interpretation",
+              "Polyspecific AHG was positive, but both monospecific Anti-IgG (CC ≥ 2+) and Anti-C3 (Immediate & 5 min, CC ≥ 2+) are negative — verify reagents/labeling and repeat testing.",
+              { tab: "dat", selector: "[data-diff-dat-card]" });
+          }
+        } else {
+          overallStatus = "pending";
+          interpretation = diffIndicated ? "Positive Poly — Differential Pending" : "Differential DAT Incomplete";
+          if (!hasAnyDiffEntry) nextStep = "Perform Differential DAT (monospecific Anti-IgG and Anti-C3) and enter Immediate results.";
+          else if (iggStatus === "cc_missing") nextStep = "Add 1 drop of Check Cells to the negative Anti-IgG tube (must be ≥ 2+).";
+          else if (c3Status === "five_min_pending") nextStep = "Incubate the negative Anti-C3 tube for 5 minutes at RT and record under Five Minutes.";
+          else if (c3Status === "cc_missing") nextStep = "Add Check Cells to the negative Anti-C3 tube (must be ≥ 2+).";
+          else nextStep = "Complete all required Differential DAT phases to finalize interpretation.";
+        }
+      } else if (polyStatus === "negative") {
+        overallStatus = "negative";
+        interpretation = "Negative";
+        nextStep = "Polyspecific DAT negative with valid Check Cells (≥ 2+).";
+      } else {
+        overallStatus = "pending";
+        interpretation = polyStatus === "five_min_pending" ? "5-Min RT Incubation Required"
+          : polyStatus === "cc_missing" ? "Check Cells Required"
+          : "DAT Incomplete";
+        nextStep = polyNote;
+      }
+
+      return {
+        hasAnyEntry, hasAnyPoly, hasAnyDiffEntry,
+        polyStatus, polyNote, salStatus, salinePositive, polyCcStatus, polyFiveMinNeeded, polyCcNeeded,
+        diffIndicated, diffActive, iggStatus, iggCcStatus, iggCcNeeded, c3Status, c3FiveMinNeeded, c3CcStatus, c3CcNeeded,
+        overallStatus, interpretation, nextStep, fieldErrors,
+      };
     },
 
     /* Validation Sub-Functions */
@@ -1060,7 +1416,9 @@
           suspected: [], matchingCombos: [], activeComboIndex: 0, initialCros: [], remainingCros: [], phenoExcludedCros: [],
           lowFreq: [], unexplainedPos: [], contradictions: [], ro3: {}, selectedCellResults: [],
           phenoDisplayAntigens: Object.keys(caseState.phenotyping || {}), phenoResults: {},
-          crossmatchResult: CE.evaluateCrossmatch(caseState, [], {}, issues, aboRhResult.effectiveAboRh), hasAnyTested: false, issues,
+          crossmatchResult: CE.evaluateCrossmatch(caseState, [], {}, issues, aboRhResult.effectiveAboRh, screenStatus),
+          datResult: CE.evaluateDat(caseState, issues),
+          hasAnyTested: false, issues,
         };
       }
 
@@ -1174,14 +1532,15 @@
         });
       }
       const remainingCros = hasAnyTested ? circled.filter(ag => !states[ag].excluded && !suspectedSet.has(ag)) : [];
-      const crossmatchResult = CE.evaluateCrossmatch(caseState, [...suspected, ...remainingCros], phenoResults, issues, aboRhResult.effectiveAboRh);
+      const crossmatchResult = CE.evaluateCrossmatch(caseState, [...suspected, ...remainingCros], phenoResults, issues, aboRhResult.effectiveAboRh, screenStatus);
+      const datResult = CE.evaluateDat(caseState, issues);
 
       return {
         aboRhResult, investigationIndicated,
         screenLot, screenPhases, screenCells, screenStatus, screenFollowup, panelLot, panelPhases, acReactions, antigens,
         initialCells, states, initialStates, initialMarkings, followupTracking, suspected, matchingCombos, activeComboIndex,
         initialCros, remainingCros, phenoExcludedCros, lowFreq, unexplainedPos, contradictions, ro3, selectedCellResults,
-        phenoDisplayAntigens, phenoResults, crossmatchResult, hasAnyTested, issues,
+        phenoDisplayAntigens, phenoResults, crossmatchResult, datResult, hasAnyTested, issues,
       };
     },
   };

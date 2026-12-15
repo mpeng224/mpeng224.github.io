@@ -20,6 +20,13 @@
     negCtrl: { lotNumber: "", cellId: "", result: "", cc: "" },
     donors: {},
   });
+  const makeEmptyDat = () => ({
+    poly: { imm: "", fiveMin: "", cc: "" },
+    saline: { imm: "", fiveMin: "" },
+    diffPerformed: false,
+    igg: { imm: "", cc: "" },
+    c3: { imm: "", fiveMin: "", cc: "" },
+  });
 
   /* MODULE 1: CONFIG & SOP CONSTANTS */
   const makeRule = (pathways, lowFreq = false) => ({
@@ -92,15 +99,36 @@
     LONG_TERM_PHENOTYPE_ANTIGENS: ["C", "c", "E", "e", "K", "Jka", "Jkb", "Fya", "Fyb", "S", "s"],
     PHENO_METHODS: ["IS", "RT", "37°C", "IAT"],
     XM_METHODS: {
-      "Saline (SIAT)": { phases: ["37°C", "AHG", "CC"], ref: "4 drops plasma • No potentiator • 30–60 min @ 37°C" },
-      "LISS": { phases: ["37°C", "AHG", "CC"], ref: "2 drops plasma • 2 drops LISS • 10–15 min @ 37°C" },
-      "PEG": { phases: ["AHG", "CC"], ref: "2 drops plasma • 2 drops PEG • 15 min @ 37°C • No 37°C spin" },
+      "Immediate Spin (IS)": {
+        code: "IS",
+        type: "IS",
+        phases: ["I.S."],
+        ref: "2 drops plasma • 1 drop 3–5% donor cells • Spin 20 s • Grade macroscopically only (0, 1+, 2+, 3+, 4+, H) • Eligible ONLY if negative screen & no history of irregular antibodies",
+      },
+      "Saline (SIAT)": {
+        code: "SIAT",
+        type: "IAT",
+        phases: ["37°C", "AHG", "CC"],
+        ref: "4 drops plasma • 1 drop 3–5% donor cells • No potentiator • 30–60 min @ 37°C • Spin 15 s (37°C macro/H) • Wash 4× • 2 drops Anti-IgG (macro + micro if neg) • CC ≥ 2+",
+      },
+      "LISS": {
+        code: "LISS",
+        type: "IAT",
+        phases: ["37°C", "AHG", "CC"],
+        ref: "2 drops plasma • 1 drop 3–5% donor cells • 2 drops LISS • 10–15 min @ 37°C • Spin 15 s (37°C macro/H) • Wash 4× • 2 drops Anti-IgG (macro + micro if neg) • CC ≥ 2+",
+      },
+      "PEG": {
+        code: "PEG",
+        type: "IAT",
+        phases: ["AHG", "CC"],
+        ref: "2 drops plasma • 1 drop 3–5% donor cells • 2 drops PEG • 15 min @ 37°C • No 37°C spin • Wash 4× • 2 drops Anti-IgG (macro + micro if neg) • CC ≥ 2+",
+      },
     },
     NON_REACTION_PHASES: new Set(["cc", "check", "check cells", "check_cells"]),
     VALID_ANTIGEN_VALUES: new Set(["+", "+s", "+w", "w", "pos", "0", "-", "neg", "/", "nt", ""]),
     NEGATIVE_REACTION_GRADES: new Set(["0", "-", "neg", "negative"]),
     NOT_TESTED_GRADES: new Set(["", "nt", "/"]),
-    POSITIVE_REACTION_GRADES: new Set(["w", "wk", "+w", "w+", "±", "+/-", "0.5", "m+", "+m", "1", "1+", "1s", "1w", "2", "2+", "2s", "2w", "3", "3+", "3s", "3w", "4", "4+", "4s", "4w", "mf", "h", "ph", "hem"]),
+    POSITIVE_REACTION_GRADES: new Set(["w", "wk", "wk+", "+w", "w+", "±", "+/-", "0.5", "m+", "+m", "1", "1+", "1s", "1w", "2", "2+", "2s", "2w", "3", "3+", "3s", "3w", "4", "4+", "4s", "4w", "mf", "h", "ph", "hem"]),
     VALID_CC_GRADES: new Set(["2", "2+", "2s", "3", "3+", "3s", "3w", "4", "4+", "4s", "4w"]),
     RULE_PRESETS: [
       { key: "homo_2", label: "2 Homozygous", shortLabel: "2 Homo", requiresAllele: true, makeRule: () => ruleOf([[[2, "homo"]]]) },
@@ -201,7 +229,7 @@
 
   Object.assign(TM, {
     $, $$, hasOwn, isPlainObj, lowTrim, addIssue,
-    makeEmptyAboRhTyping, makeEmptyPhenoCard, makeRule, ruleOf,
+    makeEmptyAboRhTyping, makeEmptyPhenoCard, makeEmptyDat, makeRule, ruleOf,
     Config, Utils, esc, SCREEN_STATUS_MAP,
   });
 })(window.TM = window.TM || {});

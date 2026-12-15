@@ -1,6 +1,6 @@
 # Transfusion Medicine Workbench (`index.html`)
 
-A self-contained, local-first clinical immunohematology workstation for **Type & Screen**, **Antibody Identification**, **Red Cell Phenotyping**, **IAT Crossmatch**, and **Antigram Library Management** — organized as plain HTML/CSS/JS (`index.html`, `styles.css`, and `js/`) with zero build tools required and automatic startup loading from [`antigram_library/`](antigram_library/README.md).
+A self-contained, local-first clinical immunohematology workstation for **Type & Screen**, **Antibody Identification**, **Red Cell Phenotyping**, **Crossmatch (Immediate Spin & Tube IAT)**, **Direct Antiglobulin Test (DAT & Differential DAT)**, and **Settings & Antigram Library Management** — organized as plain HTML/CSS/JS (`index.html`, `styles.css`, and `js/`) with zero build tools required and automatic startup loading from [`antigram_library/`](antigram_library/README.md).
 
 All patient data, reactions, custom exclusion rules, and library edits stay strictly in your browser (`localStorage`); no backend server or external network requests are required.
 
@@ -61,23 +61,25 @@ You can open `index.html` either directly from disk or over a local web server:
 - **Antibody Panel & Autocontrol:** Interactive Ortho-style antigram grid with enzyme-sensitive column shading (`Fya`, `Fyb`, `Xga`, `S`, `s`, `M`, `N`), positive row highlighting, automatic zygosity overlays (`/` heterozygous/non-allelic, `X` homozygous), and top-row exclusion symbols (`X` excluded, `O` remaining, `■` low-frequency).
 - **Selected Cells Modal:** Pick individual donor cells from saved `Selected Cells` lots matching your testing method (`0.8%` vs `3-5%`), with visual hints showing which remaining CROs each donor cell can exclude homozygously.
 - **Clinical Interpretation & Rule of 3 Engine:** Computes exact matching single- and multi-antibody combinations (with combo selector when multiple explanations fit), tracks Remaining CROs (Cannot Rule Outs), flags clinical discrepancies, and tracks **Rule of 3** (`≥ 3` antigen-positive reacting cells and `≥ 3` antigen-negative non-reacting cells, deduplicated by Donor ID).
-- **Red Cell Phenotyping:** Per-antigen antisera worksheets (`IS`, `RT`, `37°C`, `IAT`) with patient, positive/negative control QC validation, donor unit typing, and one-click presets (`+ Add Suspected Antibodies`, `+ Add Remaining CROs`, `+ Long-Term Panel`). Valid patient `Ag+` phenotypes automatically exclude the corresponding CRO.
-- **IAT Crossmatch (Tube Method):** Supports `Saline (SIAT)`, `LISS`, and `PEG` phases; verifies that each donor unit is both serologically non-reactive (with valid Check Cells) and phenotypically negative for all identified antibodies and remaining CROs.
+- **Red Cell Phenotyping:** Per-antigen antisera worksheets (`IS`, `RT`, `37°C`, `IAT`) with patient, positive/negative control QC validation, built-in donor unit management (add, edit Unit # / ABO/Rh, and remove candidate donor segments right in Phenotyping — two-way synced with the Crossmatch tab), and one-click presets (`+ Add Suspected Antibodies`, `+ Add Remaining CROs`, `+ Long-Term Panel`). Valid patient `Ag+` phenotypes automatically exclude the corresponding CRO.
 
-### 3. Antigram Library Tab
-- **Startup Library Auto-Import:** On first startup (or whenever new CSVs are added to `antigram_library/`), `index.html` automatically imports all valid CSV lots from `antigram_library/` into the library. There are no hardcoded sample antigrams inside `index.html`.
-- **Search, Filter & Sort:** Filter by reagent name/lot #, type (`Panel`, `Screen`, `Selected Cells`), and concentration (`0.8%`, `3-5%`); click any row to expand a read-only antigram preview.
-- **Create, Edit & Import/Export Lots:** Full inline antigram matrix editor (including keyboard navigation, click-to-cycle `0 → + → /`, optional `Dia`/`Wra`/`Cob` columns, and live biological validation), plus individual lot **CSV** (plain-text UTF-8 bare values `+`, `+s`, `+w`, `0`, `/` with column-count and format validation) and **JSON** import/export.
-- **Reload Library Folder:** Re-reads `antigram_library/` and imports any missing lots without overwriting customized lots you edited in the browser.
+### 3. Crossmatch Tab
+- **Eligibility & Clinical Context:** Inherits Patient ABO/Rh, Antibody Screen status, and required antigen-negative phenotypes from Type & Screen and Antibody Investigation, with a documented history-of-irregular-antibodies flag to enforce Immediate Spin (IS) vs. IAT Crossmatch eligibility per SOP.
+- **Immediate Spin Crossmatch (IS XM):** Macroscopic room-temperature spin (`[I.S.]`), permitted only when the Antibody Screen is Negative and there is no history of irregular antibodies.
+- **IAT Crossmatch (Tube Method):** Supports `Saline (SIAT)` (`[37°C, AHG, CC]`), `LISS` (`[37°C, AHG, CC]`), and `PEG` (`[AHG, CC]`); displays SOP suspension/crossmatch tube labels and verifies that each donor unit is serologically non-reactive (with valid Check Cells `≥ 2+`) and phenotypically negative for all identified antibodies and remaining CROs.
 
-### 4. Settings Tab
-- **Composable Exclusion Rules:** Configure the **Global Dosage Exclusion Rule** (default: `2 Homo`), category rules (`Kell Major`, `RhD`, `Non-Dosage`, `Low-Frequency`), or per-antigen overrides with AND/OR pathways (e.g., `1 Homo OR 2 Hetero`).
-- **Zygosity Marking Behavior:** Toggle between stopping blue `/` / `X` marks once excluded vs. marking all negative cells.
-- **Browser Storage & Cache:** **Clear Cache** erases saved browser settings and library modifications, then reloads all CSV lots fresh from `antigram_library/`.
+### 4. DAT Tab
+- **Polyspecific DAT & Saline Control:** Records Immediate and 5-minute room-temperature incubation readings in parallel for Polyspecific AHG (`poly`) and Saline Control (`sal`), validates IgG-coated Check Cells (`≥ 2+`) on negative Poly tubes, and reports **Negative** or **Unable to report** (when Saline Control is positive) per SOP.
+- **Differential DAT (Monospecific Anti-IgG & Anti-C3):** Automatically opens when Polyspecific AHG is positive with a negative Saline Control; enforces Check Cells (`≥ 2+`) on negative Anti-IgG, 5-minute RT enhancement and Check Cells (`≥ 2+`) on negative Anti-C3, and generates the final DAT Interpretation (**Positive due to IgG**, **Positive due to C3**, or **Positive due to IgG and C3**).
+
+### 5. Settings Tab
+- **Clinical Policy (Exclusion & Marking):** Configure the **Global Dosage Exclusion Rule** (default: `2 Homo`), category rules (`Kell Major`, `RhD`, `Non-Dosage`, `Low-Frequency`), or per-antigen overrides with AND/OR pathways (e.g., `1 Homo OR 2 Hetero`), plus zygosity marking behavior (stop marking when excluded vs. mark all negative cells).
+- **Reagent Library (Antigram Library):** Collapsible section for managing saved Panels, Screens, and Selected Cells lots — startup auto-import from `antigram_library/`, search/filter/sort, expandable antigram previews, inline/new lot matrix editor, CSV/JSON import & export, and **Reload Library Folder**. Changes to the library save immediately.
+- **System & Storage (Browser Storage & Cache):** **Clear Cache** erases saved browser settings and library modifications, then reloads all CSV lots fresh from `antigram_library/`.
 
 ### Case Export, Import, Print & Demo Case
 - **Print / Save PDF:** Dedicated print layout for clinical documentation.
-- **Export CSV:** Downloads a plain-text CSV worksheet summarizing patient demographics, ABO/Rh, screen, panel, selected cells, interpretation, phenotyping, and crossmatch results.
+- **Export CSV:** Downloads a plain-text CSV worksheet summarizing patient demographics, ABO/Rh, screen, panel, selected cells, interpretation, phenotyping, crossmatch, and DAT results.
 - **Export / Import Case JSON:** Saves and restores full case state (including lot snapshots and custom exclusion settings).
 - **Load Demo Case:** Populates a complete sample `O Pos` / `Anti-K` workup dynamically using loaded `0.8% Screen - Set 01` (`8SR2701`), `0.8% Panel A - Set 01` (`8PA2701`), 2 Selected Cells from `0.8% Panel B - Set 01` (`8PB2701`, ruling out `Jsb`), and `3-5% Screen - Set 01` (`3SR2701`) QC controls from `antigram_library/`.
 

@@ -3,7 +3,7 @@
 
   const {
     $, hasOwn, isPlainObj, lowTrim,
-    makeEmptyAboRhTyping, makeEmptyPhenoCard,
+    makeEmptyAboRhTyping, makeEmptyPhenoCard, makeEmptyDat,
     Config, Utils, CE, Storage,
   } = TM;
 
@@ -22,7 +22,7 @@
     ui: {
       activeReactionTarget: null, activeFieldFocus: null, isRenderingInvestigation: false,
       confirmCallback: null, confirmCancelCallback: null, modalReturnFocus: new Map(),
-      activeTab: "type-screen", tabScrollY: { "type-screen": 0, investigation: 0, library: 0, settings: 0 },
+      activeTab: "type-screen", tabScrollY: { "type-screen": 0, investigation: 0, crossmatch: 0, dat: 0, settings: 0 },
       summaryBarVisible: false, stickyValidationVisible: false,
       showTsScreenAntigram: false, showNegInvScreenAntigram: false,
       renderedValidationIssues: [],
@@ -46,7 +46,9 @@
       aboRhTyping: makeEmptyAboRhTyping(),
       screenMethod: "GEL IAT", screenLotId: findDef("Screen"), screenReactions: {},
       panelMethod: "GEL IAT", panelLotId: findDef("Panel"), panelReactions: {}, panelAutocontrol: { GEL: "" },
-      selectedCells: [], phenotyping: {}, phenoDismissed: [], donorUnits: [], crossmatch: { method: "LISS" },
+      selectedCells: [], phenotyping: {}, phenoDismissed: [], donorUnits: [],
+      crossmatch: { method: "LISS", historyOfIrregularAb: false },
+      dat: makeEmptyDat(),
       selectedCombo: null, selectedComboIndex: 0, missingLotNotices: {},
     };
   }
@@ -68,7 +70,8 @@
         p.collectionDate || p.testingDate || p.techInitials.trim() || p.transfusedLast3Mo ||
         CE.hasAnyAboRhEntry(cs.aboRhTyping) ||
         Object.values(cs.screenReactions).some(CE.hasAnyRowEntry) || Object.values(cs.panelReactions).some(CE.hasAnyRowEntry) ||
-        CE.hasAnyRowEntry(cs.panelAutocontrol) || cs.selectedCells.length > 0 || Object.keys(cs.phenotyping || {}).length > 0 || (cs.donorUnits || []).length > 0
+        CE.hasAnyRowEntry(cs.panelAutocontrol) || cs.selectedCells.length > 0 || Object.keys(cs.phenotyping || {}).length > 0 ||
+        (cs.donorUnits || []).length > 0 || Boolean(cs.crossmatch?.historyOfIrregularAb) || CE.hasAnyDatEntry(cs.dat)
       );
     },
     setPatientField(key, value) { Store.caseState.patient[key] = value; Actions.invalidateInvestigationCache(); },
@@ -206,8 +209,34 @@
     setCrossmatchMethod(nextMethod) {
       if (!Config.XM_METHODS[nextMethod]) return;
       const nextPhases = Config.XM_METHODS[nextMethod].phases;
-      Store.caseState.crossmatch = { method: nextMethod };
+      Store.caseState.crossmatch = { ...(Store.caseState.crossmatch || { historyOfIrregularAb: false }), method: nextMethod };
       (Store.caseState.donorUnits || []).forEach(u => { u.reactions = Utils.pruneSingleRowReactions(u.reactions || {}, nextPhases); });
+      Actions.invalidateInvestigationCache();
+    },
+    setCrossmatchHistoryIrregularAb(checked) {
+      Store.caseState.crossmatch = { ...(Store.caseState.crossmatch || { method: "LISS" }), historyOfIrregularAb: Boolean(checked) };
+      Actions.invalidateInvestigationCache();
+    },
+    clearCrossmatchReactions() {
+      (Store.caseState.donorUnits || []).forEach(u => { u.reactions = {}; });
+      if (Store.ui.activeReactionTarget?.scope === "xm") Store.ui.activeReactionTarget = null;
+      Actions.invalidateInvestigationCache();
+    },
+    clearDat() {
+      Store.caseState.dat = makeEmptyDat();
+      if (Store.ui.activeReactionTarget?.scope === "dat") Store.ui.activeReactionTarget = null;
+      Actions.invalidateInvestigationCache();
+    },
+    setDatDiffPerformed(checked) {
+      Store.caseState.dat ||= makeEmptyDat();
+      Store.caseState.dat.diffPerformed = Boolean(checked);
+      if (!checked) {
+        Store.caseState.dat.igg = { imm: "", cc: "" };
+        Store.caseState.dat.c3 = { imm: "", fiveMin: "", cc: "" };
+        if (Store.ui.activeReactionTarget?.scope === "dat" && (Store.ui.activeReactionTarget.rowType === "igg" || Store.ui.activeReactionTarget.rowType === "c3")) {
+          Store.ui.activeReactionTarget = null;
+        }
+      }
       Actions.invalidateInvestigationCache();
     },
     reconcileActiveLots() {
@@ -274,6 +303,17 @@
       } else if (scope === "xm") {
         const unit = (Store.caseState.donorUnits || []).find(u => u.id === cellId);
         if (unit) (unit.reactions ||= {})[phase] = value;
+      } else if (scope === "dat") {
+        const d = (Store.caseState.dat ||= makeEmptyDat());
+        if (rowType === "poly") (d.poly ||= { imm: "", fiveMin: "", cc: "" })[phase] = value;
+        else if (rowType === "saline") (d.saline ||= { imm: "", fiveMin: "" })[phase] = value;
+        else if (rowType === "igg") {
+          (d.igg ||= { imm: "", cc: "" })[phase] = value;
+          if (!Config.NOT_TESTED_GRADES.has(lowTrim(value))) d.diffPerformed = true;
+        } else if (rowType === "c3") {
+          (d.c3 ||= { imm: "", fiveMin: "", cc: "" })[phase] = value;
+          if (!Config.NOT_TESTED_GRADES.has(lowTrim(value))) d.diffPerformed = true;
+        }
       } else {
         const cell = Store.caseState.selectedCells.find(s => s.id === scope)?.cells.find(c => c.cellId === cellId);
         if (cell) (cell.reactions ||= {})[phase] = value;
@@ -417,7 +457,7 @@
           { id: d1, unitNumber: "C0510 20 254523", aboRh: "O Pos", reactions: { "37°C": "0", AHG: "0", CC: "3+" } },
           { id: d2, unitNumber: "C0518 20 547158", aboRh: "O Pos", reactions: { "37°C": "0", AHG: "2+", CC: "" } },
         ],
-        phenoDismissed: [], crossmatch: { method: "LISS" }, selectedCombo: null, selectedComboIndex: 0, missingLotNotices: {},
+        phenoDismissed: [], crossmatch: { method: "LISS", historyOfIrregularAb: false }, dat: makeEmptyDat(), selectedCombo: null, selectedComboIndex: 0, missingLotNotices: {},
       };
       Store.ui.activeReactionTarget = null; Store.ui.activeFieldFocus = null;
       Actions.invalidateInvestigationCache();
@@ -595,6 +635,15 @@
         },
       };
 
+      const rawDat = isPlainObj(cs.dat) ? cs.dat : {};
+      const importedDat = {
+        poly: { imm: String(rawDat.poly?.imm ?? ""), fiveMin: String(rawDat.poly?.fiveMin ?? ""), cc: String(rawDat.poly?.cc ?? "") },
+        saline: { imm: String(rawDat.saline?.imm ?? ""), fiveMin: String(rawDat.saline?.fiveMin ?? "") },
+        diffPerformed: Boolean(rawDat.diffPerformed),
+        igg: { imm: String(rawDat.igg?.imm ?? ""), cc: String(rawDat.igg?.cc ?? "") },
+        c3: { imm: String(rawDat.c3?.imm ?? ""), fiveMin: String(rawDat.c3?.fiveMin ?? ""), cc: String(rawDat.c3?.cc ?? "") },
+      };
+
       Store.caseState = {
         patient: {
           name: String(cs.patient.name ?? ""), mrn: String(cs.patient.mrn ?? ""), tsNumber: String(cs.patient.tsNumber ?? ""),
@@ -608,7 +657,12 @@
         panelMethod, panelLotId: resolvedPanelLotId, panelReactions: panelRxns, panelAutocontrol: panelAc,
         selectedCells: importedSelectedCells, phenotyping: importedPheno,
         phenoDismissed: Array.isArray(cs.phenoDismissed) ? cs.phenoDismissed.filter(Utils.isSafeObjectKey) : [],
-        donorUnits: importedDonors, crossmatch: { method: Config.XM_METHODS[cs.crossmatch?.method] ? cs.crossmatch.method : "LISS" },
+        donorUnits: importedDonors,
+        crossmatch: {
+          method: Config.XM_METHODS[cs.crossmatch?.method] ? cs.crossmatch.method : "LISS",
+          historyOfIrregularAb: Boolean(cs.crossmatch?.historyOfIrregularAb),
+        },
+        dat: importedDat,
         selectedCombo: importedCombo.length > 0 ? importedCombo : null,
         selectedComboIndex: Number.isInteger(cs.selectedComboIndex) ? cs.selectedComboIndex : 0, missingLotNotices,
       };

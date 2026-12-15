@@ -109,14 +109,15 @@
       const exec = async () => {
         const res = await Actions.loadDemoCase();
         if (!res.ok) { UI.showToast(res.message, "warn"); return; }
-        if (Store.ui.activeTab !== "type-screen" && Store.ui.activeTab !== "investigation") UI.switchTab("type-screen");
+        if (Store.ui.activeTab === "settings") UI.switchTab("type-screen");
         UI.renderLibraryTable();
+        UI.renderSettingsTab();
         UI.renderAll();
         if (!res.libSaved) UI.showToast("Loaded Demo Case, but library lot(s) could not be saved to browser storage.", "warn");
         else UI.showToast(`Loaded John Doe Demo Case (Screen ${res.screenLotNumber}, Panel ${res.panelLotNumber}, Anti-K Phenotyping & 2 LISS Crossmatch Units).`, "ok");
       };
       if (Actions.hasUnsavedCaseData()) {
-        UI.openConfirm("Load Demo Case?", "You have active case data entered. Loading the John Doe Demo Case will replace all current patient details, ABO/Rh typing, Screen/Panel reactions, Selected Cells, phenotypes, and crossmatch units. Your customized library lots will not be overwritten.", exec, { confirmText: "Replace & Load Demo", confirmClass: "btn-danger" });
+        UI.openConfirm("Load Demo Case?", "You have active case data entered. Loading the John Doe Demo Case will replace all current patient details, ABO/Rh typing, Screen/Panel reactions, Selected Cells, phenotypes, crossmatch units, and DAT results. Your customized library lots will not be overwritten.", exec, { confirmText: "Replace & Load Demo", confirmClass: "btn-danger" });
       } else exec();
     });
 
@@ -142,7 +143,7 @@
     $("btnPrint").addEventListener("click", () => { stampPrint(); window.print(); });
     $("btnExportCsv").addEventListener("click", () => {
       const ok = Storage.exportInvestigationCsv(Store.caseState, Actions.getLastInvestigationResult(), Store.settings);
-      UI.showToast(ok ? "Exported Type & Screen / Antibody Investigation worksheet to CSV." : "Enter Type & Screen data or select a Screen/Panel lot before exporting CSV.", ok ? "ok" : "err");
+      UI.showToast(ok ? "Exported Transfusion Medicine worksheet to CSV." : "Enter Type & Screen, Crossmatch, or DAT data or select a Screen/Panel lot before exporting CSV.", ok ? "ok" : "err");
     });
     $("btnExportJson").addEventListener("click", () => {
       Storage.exportInvestigationJson(Store.caseState, Actions.getLastInvestigationResult(), Store.settings);
@@ -155,12 +156,12 @@
         if (!isPlainObj(parsed?.caseState) || !isPlainObj(parsed.caseState.patient)) throw new Error("Invalid case JSON format.");
         const run = () => { try { Actions.importCasePayload(parsed); } catch (err) { UI.showToast(`Case import failed: ${err.message}`, "err"); } };
         if (Actions.hasUnsavedCaseData()) {
-          UI.openConfirm("Replace Current Case With Imported JSON?", "You have active case data entered. Importing this case file will replace all current patient details, ABO/Rh typing, reactions, Selected Cells, phenotypes, and crossmatch units.", run, { confirmText: "Replace & Import", confirmClass: "btn-danger" });
+          UI.openConfirm("Replace Current Case With Imported JSON?", "You have active case data entered. Importing this case file will replace all current patient details, ABO/Rh typing, reactions, Selected Cells, phenotypes, crossmatch units, and DAT results.", run, { confirmText: "Replace & Import", confirmClass: "btn-danger" });
         } else run();
       } catch (err) { UI.showToast(`Case import failed: ${err.message}`, "err"); }
     });
     $("btnClearCase").addEventListener("click", () => {
-      UI.openConfirm("Clear Current Case", "Clear all patient details, ABO/Rh & Weak D typing, Screen/Panel/AC reactions, Selected Cells, phenotypes, and crossmatch units?", () => {
+      UI.openConfirm("Clear Current Case", "Clear all patient details, ABO/Rh & Weak D typing, Screen/Panel/AC reactions, Selected Cells, phenotypes, crossmatch units, and DAT results?", () => {
         Actions.clearCase(); UI.renderAll(); UI.showToast("Case cleared.", "ok");
       });
     });
@@ -186,6 +187,7 @@
     });
     $("screenIndicationBanner").addEventListener("click", e => {
       if (e.target.closest("[data-go-investigation]")) { UI.switchTab("investigation"); return; }
+      if (e.target.closest("[data-go-crossmatch]")) { UI.switchTab("crossmatch"); return; }
       if (e.target.closest("[data-toggle-ts-antigram]")) {
         Store.ui.showTsScreenAntigram = !Store.ui.showTsScreenAntigram;
         const res = Actions.getLastInvestigationResult();
@@ -200,7 +202,7 @@
       }
     });
 
-    const tsTab = $("tab-type-screen"), invTab = $("tab-investigation");
+    const tsTab = $("tab-type-screen"), invTab = $("tab-investigation"), xmTab = $("tab-crossmatch"), datTab = $("tab-dat");
     const bindReactionContainer = tabEl => {
       tabEl.addEventListener("focusin", e => {
         const inp = e.target.closest(".rxn-input");
@@ -279,6 +281,8 @@
     };
     bindReactionContainer(tsTab);
     bindReactionContainer(invTab);
+    bindReactionContainer(xmTab);
+    bindReactionContainer(datTab);
 
     const bindQuickGradeBar = (barId, tabEl, emptyMsg) => {
       $(barId)?.addEventListener("click", e => {
@@ -309,7 +313,9 @@
       });
     };
     bindQuickGradeBar("tsQuickGradePills", tsTab, "Click a reaction cell in ABO/Rh Typing, Weak D, or Antibody Screen first.");
-    bindQuickGradeBar("quickGradePills", invTab, "Click a reaction cell in Antibody Panel, AC, Selected Cells, Phenotyping, or Crossmatch first.");
+    bindQuickGradeBar("quickGradePills", invTab, "Click a reaction cell in Antibody Panel, AC, Selected Cells, or Phenotyping first.");
+    bindQuickGradeBar("xmQuickGradePills", xmTab, "Click a crossmatch reaction cell first.");
+    bindQuickGradeBar("datQuickGradePills", datTab, "Click a Polyspecific or Differential DAT reaction cell first.");
 
     $("btnAddSelectedCells").addEventListener("click", () => {
       $("scMethodSelect").value = Store.caseState.panelMethod; UI.populateSelectedCellsLotDropdown(); UI.openModal("selectedCellsModal");
@@ -344,6 +350,7 @@
       if (btn) { Actions.removeSelectedCellsBlock(btn.dataset.removeSc); UI.renderAll(); }
     });
     $("resultsSummaryGrid").addEventListener("click", e => {
+      if (e.target.closest("[data-go-dat]")) { UI.switchTab("dat"); return; }
       const btn = e.target.closest("[data-select-combo]");
       if (!btn) return;
       Actions.selectAntibodyCombo((btn.dataset.selectCombo || "").split(",").map(s => s.trim()).filter(Boolean), Number(btn.dataset.selectComboIdx) || 0);
@@ -369,6 +376,39 @@
       const exec = () => { Actions.removeAllPhenotypeCards(Actions.getLastInvestigationResult().suspected); UI.renderAll(); UI.showToast("Removed all Red Cell Phenotyping cards.", "info"); };
       if (Actions.hasAnyPhenotypeData()) UI.openConfirm("Remove All Phenotyping Cards?", "This will remove all Red Cell Phenotyping cards and clear their entered reagent, control, patient, and donor results.", exec, { confirmText: "Remove All", confirmClass: "btn-danger" });
       else exec();
+    });
+
+    const addDonorFromPheno = () => {
+      const unit = Actions.addDonorUnit();
+      UI.renderAll();
+      const inp = $$("[data-pheno-donor-unit-inp]").find(el => el.dataset.phenoDonorUnitInp === unit.id);
+      if (inp) inp.focus();
+    };
+    const removeDonorFromPheno = unitId => {
+      const unit = (Store.caseState.donorUnits || []).find(u => u.id === unitId);
+      if (!unit) return;
+      const doRemove = () => { Actions.removeDonorUnit(unitId); UI.renderAll(); };
+      if (CE.hasAnyRowEntry(unit.reactions)) {
+        const label = unit.unitNumber.trim() || "this donor unit";
+        UI.openConfirm("Remove Donor Unit?", `${label} has Crossmatch reactions entered on the Crossmatch tab. Removing it will delete both its Red Cell Phenotyping and Crossmatch results.`, doRemove, { confirmText: "Remove Donor", confirmClass: "btn-danger" });
+      } else doRemove();
+    };
+
+    const phenoDonorBar = $("phenoDonorBar");
+    phenoDonorBar?.addEventListener("click", e => {
+      if (e.target.closest("[data-pheno-add-donor]")) { addDonorFromPheno(); return; }
+      const remBtn = e.target.closest("[data-pheno-remove-donor]");
+      if (remBtn) removeDonorFromPheno(remBtn.dataset.phenoRemoveDonor);
+    });
+    phenoDonorBar?.addEventListener("input", e => {
+      const inp = e.target.closest("[data-pheno-donor-unit-inp]");
+      if (!inp || !Actions.updateDonorUnitField(inp.dataset.phenoDonorUnitInp, "unitNumber", inp.value)) return;
+      Store.ui.activeFieldFocus = captureFocus(inp, inp.dataset.focusKey);
+      UI.renderIncrementalUpdate(false);
+    });
+    phenoDonorBar?.addEventListener("change", e => {
+      const sel = e.target.closest("[data-pheno-donor-abo]");
+      if (sel && Actions.updateDonorUnitField(sel.dataset.phenoDonorAbo, "aboRh", sel.value)) UI.renderAll();
     });
 
     const phenoC = $("phenotypeContainer");
@@ -403,12 +443,37 @@
       }
     });
     phenoC.addEventListener("click", e => {
+      if (e.target.closest("[data-pheno-add-donor]")) { addDonorFromPheno(); return; }
+      const remDonorBtn = e.target.closest("[data-pheno-remove-donor]");
+      if (remDonorBtn) { removeDonorFromPheno(remDonorBtn.dataset.phenoRemoveDonor); return; }
       const btn = e.target.closest("[data-del-pheno]");
       if (btn) { Actions.removePhenotypeCard(btn.dataset.delPheno, Actions.getLastInvestigationResult().suspected); UI.renderAll(); }
     });
 
     $("xmMethodSelect").addEventListener("change", e => { Actions.setCrossmatchMethod(e.target.value); UI.renderAll(); });
     $("btnAddDonorUnit").addEventListener("click", () => { Actions.addDonorUnit(); UI.renderAll(); });
+    $("btnClearXmRxn")?.addEventListener("click", () => { Actions.clearCrossmatchReactions(); UI.renderAll(); UI.showToast("Cleared crossmatch reactions.", "info"); });
+    $("btnXmGoTypeScreen")?.addEventListener("click", () => UI.switchTab("type-screen"));
+    $("btnXmGoPheno")?.addEventListener("click", () => {
+      UI.switchTab("investigation");
+      window.requestAnimationFrame(() => $("phenotypeContainer")?.scrollIntoView({ behavior: "smooth", block: "center" }));
+    });
+    const xmTabEl = $("tab-crossmatch");
+    xmTabEl?.addEventListener("change", e => {
+      if (e.target.id === "chkHistoryIrregularAb") {
+        Actions.setCrossmatchHistoryIrregularAb(e.target.checked);
+        UI.renderAll();
+      }
+    });
+    xmTabEl?.addEventListener("click", e => {
+      const swBtn = e.target.closest("[data-set-xm-method]");
+      if (swBtn) {
+        const nextMethod = swBtn.dataset.setXmMethod;
+        Actions.setCrossmatchMethod(nextMethod);
+        UI.renderAll();
+        UI.showToast(`Switched crossmatch method to ${nextMethod}.`, "info");
+      }
+    });
     const xmC = $("crossmatchContainer");
     xmC.addEventListener("input", e => {
       const inp = e.target.closest("[data-xm-unit]");
@@ -426,6 +491,18 @@
     });
   }
 
+  function bindDatEvents() {
+    $("btnClearDat")?.addEventListener("click", () => {
+      Actions.clearDat();
+      UI.renderAll();
+      UI.showToast("Cleared DAT & Differential DAT reactions.", "info");
+    });
+    $("chkPerformDiffDat")?.addEventListener("change", e => {
+      Actions.setDatDiffPerformed(e.target.checked);
+      UI.renderAll();
+    });
+  }
+
   function bindLibraryEvents() {
     $$("table.lib-table th.sortable").forEach(th => th.addEventListener("click", () => {
       const key = th.dataset.sortKey;
@@ -440,7 +517,7 @@
       const { addedCount, totalExternal, saved } = await Actions.reloadExternalLibraryLots();
       if (totalExternal === 0) { UI.showToast("No antigram CSVs found in antigram_library/ (check manifest.json or library_bundle.js).", "warn"); return; }
       if (!addedCount) { UI.showToast(`All ${totalExternal} lot(s) from antigram_library/ are already in your library.`, "info"); return; }
-      UI.renderLibraryTable(); UI.renderAll();
+      UI.renderLibraryTable(); UI.renderSettingsTab(); UI.renderAll();
       showSaveToast(saved, `Imported ${addedCount} missing lot(s) from antigram_library/.`, `Imported ${addedCount} lot(s) in memory, but browser storage save failed.`);
     });
     $("btnImportLot").addEventListener("click", () => $("fileImportLot").click());
@@ -459,7 +536,7 @@
           UI.showToast("CSV imported into editor — confirm Reagent Name, Type, Concentration, Lot #, and Expiration before saving.", "info");
           return;
         }
-        const saved = Actions.addLibraryLot(lot); UI.renderLibraryTable(); UI.renderAll();
+        const saved = Actions.addLibraryLot(lot); UI.renderLibraryTable(); UI.renderSettingsTab(); UI.renderAll();
         showSaveToast(saved, `Imported ${lot.type} "${lot.name}" (${lot.cells.length} cells, ${lot.concentration}).`, `Imported ${lot.type} "${lot.name}" in memory, but browser storage save failed.`);
       } catch (err) { UI.showToast(`Import failed: ${err.message}`, "err"); }
     });
@@ -482,7 +559,7 @@
       const dupBtn = e.target.closest("[data-lib-dup]");
       if (dupBtn) {
         const r = Actions.duplicateLibraryLot(dupBtn.dataset.libDup); if (!r) return;
-        UI.renderLibraryTable(); UI.renderAll();
+        UI.renderLibraryTable(); UI.renderSettingsTab(); UI.renderAll();
         showSaveToast(r.saved, `Duplicated lot as ${r.copy.lotNumber}.`, `Duplicated lot as ${r.copy.lotNumber} in memory, but browser storage save failed.`);
         return;
       }
@@ -499,7 +576,7 @@
         const lot = findLot(delBtn.dataset.libDel); if (!lot) return;
         UI.openConfirm("Delete Antigram Lot", `Delete "${lot.name}" (Lot ${lot.lotNumber}) from the library?`, () => {
           const r = Actions.deleteLibraryLot(lot.id); if (!r) return;
-          UI.renderLibraryTable(); UI.renderAll();
+          UI.renderLibraryTable(); UI.renderSettingsTab(); UI.renderAll();
           showSaveToast(r.saved, `Deleted lot ${r.lot.lotNumber}.`, `Deleted lot ${r.lot.lotNumber} in memory, but browser storage save failed.`);
         });
         return;
@@ -518,14 +595,26 @@
     };
     const toggleAndRender = (set, key) => { toggleSet(set, key); UI.renderSettingsTab(); };
 
+    const toggleSettingsSection = key => {
+      toggleSet(Store.settingsUi.expandedSections, key);
+      if (key === "library") {
+        UI.syncLibrarySectionHeader();
+        if (Store.settingsUi.expandedSections.has("library")) UI.renderLibraryTable();
+      } else {
+        UI.renderSettingsTab();
+      }
+    };
+
     settingsTab.addEventListener("keydown", e => {
+      if (e.target.closest("#librarySectionBody, #lotEditorCard")) return;
       if (e.target.closest("button, input, select") || (e.key !== "Enter" && e.key !== " ")) return;
       const sec = e.target.closest("[data-settings-section]"), sys = e.target.closest("[data-sys-toggle]");
-      if (sec) { e.preventDefault(); toggleAndRender(Store.settingsUi.expandedSections, sec.dataset.settingsSection); }
+      if (sec) { e.preventDefault(); toggleSettingsSection(sec.dataset.settingsSection); }
       else if (sys) { e.preventDefault(); toggleAndRender(Store.settingsUi.expandedSystems, sys.dataset.sysToggle); }
     });
 
     settingsTab.addEventListener("click", e => {
+      if (e.target.closest("#librarySectionBody, #lotEditorCard")) return;
       if (e.target.closest("#btnSaveSettingsTab")) {
         const saved = Actions.saveSettingsDraft(); UI.renderSettingsTab(); UI.renderAll();
         showSaveToast(saved, "Exclusion & marking settings saved and applied.", "Applied settings for this session, but browser storage save failed (quota or storage blocked)."); return;
@@ -557,12 +646,13 @@
       }
       if (!e.target.closest("button, input, select")) {
         const sec = e.target.closest("[data-settings-section]"), sys = e.target.closest("[data-sys-toggle]");
-        if (sec) toggleAndRender(Store.settingsUi.expandedSections, sec.dataset.settingsSection);
+        if (sec) toggleSettingsSection(sec.dataset.settingsSection);
         else if (sys) toggleAndRender(Store.settingsUi.expandedSystems, sys.dataset.sysToggle);
       }
     });
 
     settingsTab.addEventListener("input", e => {
+      if (e.target.closest("#librarySectionBody, #lotEditorCard")) return;
       if (e.target.id === "settingsAgSearch") {
         Store.settingsUi.filterText = e.target.value;
         const pos = e.target.selectionStart ?? Store.settingsUi.filterText.length, q = Store.settingsUi.filterText.trim().toLowerCase();
@@ -585,6 +675,7 @@
     });
 
     settingsTab.addEventListener("change", e => {
+      if (e.target.closest("#librarySectionBody, #lotEditorCard")) return;
       if (e.target.name === "setTabMarking") { Store.settingsUi.draft.stopMarkingWhenExcluded = e.target.value === "stop"; syncDirty(); UI.renderSettingsTab(); return; }
       if (e.target.id === "settingsModifiedOnlyChk") {
         Store.settingsUi.modifiedOnly = e.target.checked;
@@ -673,14 +764,17 @@
     bindCaseHeaderEvents();
     bindAntigramAndQuickGradeEvents();
     bindPhenotypingAndCrossmatchEvents();
+    bindDatEvents();
     bindLibraryEvents();
     bindSettingsEvents();
     UI.renderAll();
+    UI.renderSettingsTab();
     UI.renderLibraryTable();
     if (!bootState.isFileBoot) {
       const bootSync = await Actions.hydrateExternalLibraryOnStartup();
       if (bootSync.addedCount > 0 || bootSync.updatedCount > 0) {
         UI.renderLibraryTable();
+        UI.renderSettingsTab();
         UI.renderAll();
       }
     }

@@ -3,7 +3,7 @@
 
   const {
     $, $$, hasOwn, isPlainObj, lowTrim, addIssue,
-    makeEmptyAboRhTyping,
+    makeEmptyAboRhTyping, makeEmptyDat,
     Config, Utils, esc, CE, Storage, Store, Actions,
     clearEditorUiState, SCREEN_STATUS_MAP,
   } = TM;
@@ -474,8 +474,17 @@
       }
       const invTab = $("tab-investigation");
       if (invTab) {
-        const hasInvWork = res.screenStatus === "positive" || res.hasAnyTested || res.selectedCellResults.length > 0 || res.phenoDisplayAntigens.length > 0 || res.crossmatchResult.unitResults.length > 0;
+        const hasInvWork = res.screenStatus === "positive" || res.hasAnyTested || res.selectedCellResults.length > 0 || res.phenoDisplayAntigens.length > 0;
         invTab.classList.toggle("print-skip-empty", !hasInvWork);
+      }
+      const xmTab = $("tab-crossmatch");
+      if (xmTab) {
+        const hasXmWork = (res.crossmatchResult?.unitResults?.length || 0) > 0 || Boolean(res.crossmatchResult?.historyOfIrregularAb);
+        xmTab.classList.toggle("print-skip-empty", !hasXmWork);
+      }
+      const datTab = $("tab-dat");
+      if (datTab) {
+        datTab.classList.toggle("print-skip-empty", !res.datResult?.hasAnyEntry);
       }
     },
     getAboFieldClass(val, key, aboRes) {
@@ -744,6 +753,9 @@
       if (res.screenStatus === "negative") {
         return `<div class="ts-callout ts-callout-ok">
           <div><strong>Negative Antibody Screen — Antibody Investigation Not Indicated.</strong> Antibody screen testing is complete; per SOP, do not fill out an antigram unless clinically indicated.</div>
+          <div class="flex-row no-print">
+            <button type="button" class="btn btn-sm" data-go-crossmatch>Proceed to Crossmatch →</button>
+          </div>
         </div>`;
       }
       if (res.screenStatus === "invalid") {
@@ -1031,7 +1043,7 @@
         <div class="result-box">
           <div class="result-box-label">Suspected Antibody ID &amp; Autocontrol</div>
           <div class="ab-hero">${suspectedHero}</div>${comboPicker}
-          <div><span class="badge ${acCls}">${esc(acTxt)}</span></div>
+          <div class="flex-row"><span class="badge ${acCls}">${esc(acTxt)}</span>${CE.isCellValidPositive(res.acReactions) ? `<button type="button" class="btn btn-sm no-print" data-go-dat title="Investigate positive autocontrol with DAT">Open DAT →</button>` : ""}</div>
           ${res.unexplainedPos.length ? `<div class="badge badge-err badge-wrap">Unexplained positive cell(s): ${esc(res.unexplainedPos.join(", "))}</div>` : ""}
           ${res.contradictions.length ? `<div class="badge badge-err badge-wrap"><span>Follow-up contradiction(s): ${res.contradictions.map(c => `${UI.formatAntiHtml(c.antigen)} neg on ${esc(c.cellLabel)}`).join("; ")}</span></div>` : ""}
         </div>
@@ -1129,6 +1141,51 @@
       if (dRes.status === "pos") return ["row-err", `<span class="badge badge-err">Ag+ (Incompatible)</span>`];
       return ["", `<span class="muted-note">Pending</span>`];
     },
+    renderPhenoDonorBar(res) {
+      const bar = $("phenoDonorBar");
+      if (!bar) return;
+      const units = Store.caseState.donorUnits || [];
+      const chipsHtml = units.length === 0 ? "" : `<div class="pheno-donor-chips">${units.map((u, idx) => `
+        <div class="pheno-donor-chip" data-pheno-donor-chip="${esc(u.id)}">
+          <span class="pheno-donor-idx">Donor #${idx + 1}</span>
+          <input type="text" class="pheno-donor-unit-inp" placeholder="e.g., C0510 20 254523" data-pheno-donor-unit-inp="${esc(u.id)}" data-focus-key="pheno-donor:${esc(u.id)}:unitNumber" value="${esc(u.unitNumber)}" aria-label="Donor #${idx + 1} Unit Number" />
+          <select class="pheno-donor-abo-sel" data-pheno-donor-abo="${esc(u.id)}" aria-label="Donor #${idx + 1} ABO/Rh">
+            <option value="">ABO/Rh…</option>${Config.ABO_RH_OPTIONS.map(o => `<option value="${o}" ${u.aboRh === o ? "selected" : ""}>${o}</option>`).join("")}
+          </select>
+          <button type="button" class="btn btn-sm btn-danger pheno-donor-del-btn" data-pheno-remove-donor="${esc(u.id)}" title="Remove Donor #${idx + 1} from Phenotyping &amp; Crossmatch" aria-label="Remove Donor #${idx + 1}">✕</button>
+        </div>`).join("")}</div>`;
+      bar.innerHTML = `
+        <div class="pheno-donor-bar-head">
+          <div class="flex-row">
+            <span class="pheno-donor-bar-title">Donor Units</span>
+            <span class="badge ${units.length > 0 ? "badge-blue" : "badge-neutral"}" data-pheno-donor-count>${units.length} Unit${units.length === 1 ? "" : "s"}</span>
+            <span class="muted-note">Synced with Crossmatch — add candidate donor segments here to phenotype before crossmatching.</span>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="btnPhenoAddDonor" data-pheno-add-donor>+ Add Donor Unit</button>
+        </div>
+        ${chipsHtml}`;
+    },
+    patchPhenoDonorBar(res, syncValues = false) {
+      const bar = $("phenoDonorBar");
+      if (!bar) return false;
+      const units = Store.caseState.donorUnits || [];
+      const chipEls = $$("[data-pheno-donor-chip]", bar);
+      if (chipEls.length !== units.length || units.some((u, idx) => chipEls[idx].dataset.phenoDonorChip !== u.id)) return false;
+      const cnt = bar.querySelector("[data-pheno-donor-count]");
+      if (cnt) {
+        cnt.className = `badge ${units.length > 0 ? "badge-blue" : "badge-neutral"}`;
+        cnt.textContent = `${units.length} Unit${units.length === 1 ? "" : "s"}`;
+      }
+      const activeEl = document.activeElement;
+      units.forEach((u, idx) => {
+        const chip = chipEls[idx];
+        const inp = chip.querySelector("[data-pheno-donor-unit-inp]");
+        if (inp && (syncValues || inp !== activeEl) && inp.value !== (u.unitNumber || "")) inp.value = u.unitNumber || "";
+        const sel = chip.querySelector("[data-pheno-donor-abo]");
+        if (sel && sel !== activeEl && sel.value !== (u.aboRh || "")) sel.value = u.aboRh || "";
+      });
+      return true;
+    },
     renderPhenotypes(res) {
       const sel = $("addPhenoSelect"), allAgs = [...new Set([...Config.STANDARD_ANTIGENS, "Dia", "Wra", "Cob", ...(res.antigens || [])])];
       const agSig = allAgs.join("\u0000");
@@ -1139,6 +1196,7 @@
         if (prevVal && allAgs.includes(prevVal)) sel.value = prevVal;
       }
       UI.syncPhenoToolbarAndBadge(res);
+      UI.renderPhenoDonorBar(res);
       const container = $("phenotypeContainer"), displayAgs = res.phenoDisplayAntigens;
       if (displayAgs.length === 0) {
         container.innerHTML = `<div class="muted-note">No phenotyping cards active. Click <strong>+ Add Suspected Antibodies</strong>, <strong>+ Add Remaining CROs</strong>, <strong>+ Long-Term Panel</strong>, or select an antigen above to add an antisera worksheet.</div>`;
@@ -1169,13 +1227,13 @@
           </tr>`;
         };
         const donorRows = donorUnits.length === 0
-          ? `<tr><td colspan="4" class="muted-note" style="text-align:center; padding:0.45rem;">No donor units added yet — add units in IAT Crossmatch.</td></tr>`
+          ? `<tr><td colspan="4" class="muted-note" style="text-align:center; padding:0.45rem;">No donor units added yet — click <strong>+ Add Donor Unit</strong> above (or add in Crossmatch).</td></tr>`
           : donorUnits.map((u, idx) => {
             const dRow = c.donors?.[u.id] || { result: "", cc: "" }, dRes = pr.donorResults[u.id];
             const [dRowCls, dBadge] = UI.getPhenoDonorPresentation(dRes, pr);
             const dHint = `-${ag} ${Utils.getUnitSuffix(u.unitNumber, 3) || `#${idx + 1}`}`;
             return `<tr class="${dRowCls}" data-pheno-row="donor" data-pheno-donor-id="${esc(u.id)}">
-              <td><strong>Donor #${idx + 1}</strong> <span class="mono-bold ${u.unitNumber ? "" : "hidden"}" data-pheno-donor-unit style="font-size:11.5px; margin-left:4px;">${esc(u.unitNumber || "")}</span> <span class="tube-hint" data-pheno-donor-hint title="Phenotyping tube label">${esc(dHint)}</span></td>
+              <td><div class="pheno-donor-row-label"><span><strong>Donor #${idx + 1}</strong> <span class="mono-bold ${u.unitNumber ? "" : "hidden"}" data-pheno-donor-unit style="font-size:11.5px; margin-left:4px;">${esc(u.unitNumber || "")}</span> <span class="tube-hint" data-pheno-donor-hint title="Phenotyping tube label">${esc(dHint)}</span></span><button type="button" class="pheno-row-del-btn no-print" data-pheno-remove-donor="${esc(u.id)}" title="Remove Donor #${idx + 1} from Phenotyping &amp; Crossmatch" aria-label="Remove Donor #${idx + 1}">✕</button></div></td>
               ${phenoCells(scope, "donor", u.id, dRow, dRes, pr.requiresCc)}
               <td data-pheno-status>${dBadge}</td>
             </tr>`;
@@ -1211,7 +1269,7 @@
             </tr>
             ${ctrlRow("posCtrl", "Positive Control", "POS", "pos", "pos", pr.posEval, p.posRowCls, p.posBadgeHtml)}
             ${ctrlRow("negCtrl", "Negative Control", "NEG", "neg", "neg", pr.negEval, p.negRowCls, p.negBadgeHtml)}
-            <tr class="pheno-divider-row"><td colspan="4">Donor Units (Synced with IAT Crossmatch)</td></tr>${donorRows}
+            <tr class="pheno-divider-row"><td colspan="4"><div class="flex-between"><span>Donor Units (Synced with Crossmatch)</span><button type="button" class="btn-inline-link no-print" data-pheno-add-donor>+ Add Donor</button></div></td></tr>${donorRows}
           </tbody></table></div>
         </div>`;
       }).join("")}</div>`;
@@ -1219,6 +1277,7 @@
     patchPhenotypeCards(res, syncValues = false) {
       const container = $("phenotypeContainer");
       if (!container) return false;
+      if (!UI.patchPhenoDonorBar(res, syncValues)) UI.renderPhenoDonorBar(res);
       const displayAgs = res.phenoDisplayAntigens, cardEls = $$("[data-pheno-card]", container);
       if (cardEls.length !== displayAgs.length || displayAgs.some((ag, i) => cardEls[i].dataset.phenoCard !== ag)) return false;
       UI.syncPhenoToolbarAndBadge(res);
@@ -1267,26 +1326,129 @@
       return true;
     },
 
-    /* Crossmatch Shared Helpers + Full Render + Incremental Patch */
+    /* Crossmatch Shared Helpers + Context + Full Render + Incremental Patch */
+    renderCrossmatchContext(res) {
+      const container = $("xmContextContainer"), eligBadge = $("xmEligBadge");
+      if (!container) return;
+      const xm = res.crossmatchResult, abo = res.aboRhResult;
+      const [eCls, eTxt] = xm.isEligible ? ["badge-ok", "Eligible for IS XM (or IAT)"]
+        : xm.isIneligibleBlockers.length > 0 ? ["badge-warn", "IAT Crossmatch Required"]
+        : ["badge-neutral", "Awaiting Negative Screen"];
+      if (eligBadge) { eligBadge.className = `badge ${eCls}`; eligBadge.textContent = eTxt; }
+
+      const [aboCls, aboTxt] = abo.overallStatus === "valid" ? ["badge-ok", abo.overallLabel]
+        : abo.overallStatus === "legacy" ? ["badge-blue", `${abo.effectiveAboRh} (Imported)`]
+        : abo.overallStatus === "error" ? ["badge-err", abo.overallLabel]
+        : abo.overallStatus === "pending" ? ["badge-warn", abo.overallLabel]
+        : ["badge-neutral", "Pending"];
+      const [sCls] = SCREEN_STATUS_MAP[res.screenStatus] || SCREEN_STATUS_MAP.awaiting;
+      const scrShort = res.screenStatus === "positive" ? "Positive" : res.screenStatus === "negative" ? "Negative"
+        : res.screenStatus === "invalid" ? "Invalid" : res.screenStatus === "incomplete" ? "Incomplete" : "Pending";
+
+      const suspectedHtml = res.suspected.length ? res.suspected.map(UI.formatAntiHtml).join(", ") : "None";
+      const croHtml = res.remainingCros.length ? res.remainingCros.map(UI.formatAntiHtml).join(", ") : "None";
+
+      let calloutHtml = "";
+      if (xm.isEligible) {
+        calloutHtml = `<div class="ts-callout ts-callout-ok">
+          <div><strong>Eligible for Immediate Spin Crossmatch (IS XM):</strong> Antibody Screen is Negative and no history of irregular antibodies is documented (IAT Crossmatch may still be used if clinically requested).</div>
+          ${xm.methodType !== "IS" ? `<button type="button" class="btn btn-sm no-print" data-set-xm-method="Immediate Spin (IS)">Switch to Immediate Spin (IS)</button>` : ""}
+        </div>`;
+      } else if (xm.isIneligibleBlockers.length > 0) {
+        calloutHtml = `<div class="ts-callout ts-callout-warn">
+          <div><strong>IAT Crossmatch Required (Not Eligible for IS XM):</strong> ${esc(xm.isIneligibleBlockers.join(" • "))}. Select Saline (SIAT), LISS, or PEG IAT crossmatch and ensure donor units are antigen-negative.</div>
+          ${xm.methodType === "IS" ? `<button type="button" class="btn btn-primary btn-sm no-print" data-set-xm-method="LISS">Switch to LISS IAT</button>` : ""}
+        </div>`;
+      } else {
+        calloutHtml = `<div class="ts-callout ts-callout-neutral">
+          <div><strong>IS XM Eligibility Pending:</strong> Complete a Negative Antibody Screen in Type &amp; Screen to qualify for Immediate Spin Crossmatch (IS XM), or proceed with an IAT Crossmatch.</div>
+        </div>`;
+      }
+
+      container.innerHTML = `
+        <div class="ts-inherit-grid print-hide-duplicate">
+          <div class="ts-inherit-box">
+            <div class="flex-between">
+              <span class="result-box-label">Patient ABO/Rh &amp; Antibody Screen</span>
+              <div class="flex-row"><span class="badge ${aboCls}">${esc(aboTxt)}</span><span class="badge ${sCls}">Screen: ${esc(scrShort)}</span></div>
+            </div>
+            <div class="ts-inherit-kv">
+              <div><strong>Donor ABO/Rh Rule:</strong> Select donor RBC units identical to patient ABO/Rh whenever possible.</div>
+              <div><strong>Screen Method:</strong> ${esc(Store.caseState.screenMethod)}${res.screenLot ? ` (Lot ${esc(res.screenLot.lotNumber)})` : ""}</div>
+            </div>
+          </div>
+          <div class="ts-inherit-box">
+            <div class="flex-between">
+              <span class="result-box-label">Antibody History &amp; Antigen-Negative Needs</span>
+              <span class="badge ${xm.requiredAntigens.length > 0 || xm.historyOfIrregularAb ? "badge-warn" : "badge-ok"}">${xm.requiredAntigens.length > 0 ? `${xm.requiredAntigens.length} Ag− Required` : xm.historyOfIrregularAb ? "History of Ab" : "No Known Ab"}</span>
+            </div>
+            <div class="ts-inherit-kv">
+              <div><strong>Suspected Antibodies:</strong> ${suspectedHtml} &bull; <strong>Remaining CROs:</strong> ${croHtml}</div>
+              <label class="eligibility-check" style="margin-top:0.25rem; font-size:12px;">
+                <input type="checkbox" id="chkHistoryIrregularAb" ${xm.historyOfIrregularAb ? "checked" : ""} />
+                <span>Patient has a history of irregular antibodies (ineligible for IS XM; requires IAT Crossmatch)</span>
+              </label>
+            </div>
+          </div>
+        </div>
+        ${calloutHtml}`;
+    },
     syncXmStatusBadge(units) {
       const statusBadge = $("xmStatusBadge");
       if (!statusBadge) return;
       if (units.length === 0) { statusBadge.className = "badge badge-neutral"; statusBadge.textContent = "No Donor Units"; return; }
       const compat = units.filter(u => u.compat === "Yes").length, inv = units.filter(u => u.compat === "Invalid").length;
-      const [cls, txt] = inv > 0 ? ["badge-err", `${inv} Invalid — Repeat Required`]
+      const [cls, txt] = inv > 0 ? ["badge-err", `${inv} Invalid — Repeat / Review`]
         : compat > 0 ? ["badge-ok", `${compat} of ${units.length} Unit(s) Compatible`] : ["badge-warn", `0 of ${units.length} Compatible`];
       statusBadge.className = `badge ${cls}`; statusBadge.textContent = txt;
     },
-    getXmRowParts(ur) {
+    syncXmHeaderAndAlert(xm) {
+      const tsLabel = String(Store.caseState.patient.tsNumber || "").trim() || "TS#";
+      const isIs = xm.methodType === "IS";
+      if ($("xmCardHeading")) $("xmCardHeading").textContent = isIs ? "Immediate Spin Crossmatch (IS XM)" : "IAT Crossmatch (Tube Method)";
+      if ($("xmMethodSelect")) $("xmMethodSelect").value = xm.method;
+      const typeB = $("xmMethodTypeBadge");
+      if (typeB) { typeB.className = `badge ${isIs ? "badge-ok" : "badge-blue"}`; typeB.textContent = isIs ? "Immediate Spin (IS)" : `Tube IAT (${xm.methodCode})`; }
+      if ($("xmMethodCriteriaNote")) {
+        $("xmMethodCriteriaNote").textContent = isIs
+          ? "Eligible ONLY if Antibody Screen is negative & no history of irregular antibodies. Grade macroscopically only (0, 1+, 2+, 3+, 4+, H)."
+          : "Units must be phenotypically negative for identified antibodies & remaining CROs AND non-reactive in XM (with valid CC ≥ 2+) to be compatible.";
+      }
+      if ($("xmMethodRefBar")) {
+        $("xmMethodRefBar").innerHTML = `
+          <span><strong>${esc(xm.method)} Procedure:</strong> ${esc(xm.methodRef)}</span>
+          <span class="mono-bold" style="font-size:11.5px; color:var(--primary);">Tubes: 3–5% Susp = last 6 digits &bull; XM = ${esc(tsLabel)} / last 6 digits</span>`;
+      }
+      if ($("btnClearXmRxn")) $("btnClearXmRxn").disabled = xm.unitResults.length === 0;
+      const alertEl = $("xmEligibilityAlert");
+      if (alertEl) {
+        if (isIs && xm.isIneligibleBlockers.length > 0) {
+          alertEl.innerHTML = `<div class="ts-callout ts-callout-err">
+            <div><strong>Immediate Spin (IS) Crossmatch Not Permitted:</strong> ${esc(xm.isIneligibleBlockers.join("; "))}. Per SOP, switch to an IAT Crossmatch method (Saline SIAT, LISS, or PEG).</div>
+            <button type="button" class="btn btn-primary btn-sm no-print" data-set-xm-method="LISS">Switch to LISS IAT</button>
+          </div>`;
+        } else if (isIs && xm.isPendingReasons.length > 0) {
+          alertEl.innerHTML = `<div class="ts-callout ts-callout-warn">
+            <div><strong>Antibody Screen Not Finalized as Negative:</strong> ${esc(xm.isPendingReasons.join("; "))}. Complete the Antibody Screen in Type &amp; Screen before reporting IS XM compatibility.</div>
+          </div>`;
+        } else {
+          alertEl.innerHTML = "";
+        }
+      }
+    },
+    getXmRowParts(ur, xm) {
       const rowCls = ur.compat === "Yes" ? "xm-row-compat" : ur.compat === "No" ? "xm-row-incompat" : ur.compat === "Invalid" ? "xm-row-invalid" : "";
       const aboHint = ur.aboCheck.status === "abo_incompatible" ? `<div class="outcome-err" style="font-size:11px; margin-top:2px;">ABO Incompatible</div>`
         : ur.aboCheck.status === "compatible_non_identical" ? `<div class="outcome-warn" style="font-size:11px; margin-top:2px;">Non-identical (Warn)</div>`
           : ur.aboCheck.status === "missing" ? `<div class="outcome-warn" style="font-size:11px; margin-top:2px;">${esc(ur.aboCheck.message)}</div>` : "";
-      const phenoHtml = ur.reqPhenos.length === 0 ? `<span class="muted-note">None required</span>`
+      const phenoHtml = ur.reqPhenos.length === 0
+        ? (xm?.historyOfIrregularAb
+          ? `<span class="badge badge-warn" title="Add historical antibody antigen cards in Antibody Investigation → Red Cell Phenotyping">Historical Ab (Verify Ag−)</span>`
+          : xm?.methodType === "IS" ? `<span class="muted-note">Not required (IS XM)</span>` : `<span class="muted-note">None required</span>`)
         : `<div class="xm-pheno-pills">${ur.reqPhenos.map(p => `<span class="badge ${p.status === "neg" ? "badge-ok" : ["pos", "qc_failed", "invalid", "cc_missing"].includes(p.status) ? "badge-err" : "badge-warn"}">${UI.formatAntigenHtml(p.antigen)}: ${esc(p.label)}</span>`).join("")}</div>`;
       const badgeCls = ur.compat === "Yes" ? "badge-ok" : (ur.compat === "No" || ur.compat === "Invalid") ? "badge-err" : "badge-warn";
       const compatHtml = `<div class="xm-compat-cell">
-        <span class="badge ${badgeCls}">${esc(ur.compat === "Invalid" ? "Invalid — Repeat" : ur.compat)}</span>
+        <span class="badge ${badgeCls}">${esc(ur.compat === "Invalid" ? "Invalid — Review" : ur.compat)}</span>
         ${ur.reasons.length ? `<span class="muted-note" style="font-size:11px;">${esc(ur.reasons.join(" • "))}</span>` : ""}
         ${ur.warnings.length ? `<span class="outcome-warn" style="font-size:11px;">${esc(ur.warnings.join(" • "))}</span>` : ""}
       </div>`;
@@ -1294,15 +1456,16 @@
     },
     renderCrossmatchSection(res) {
       const xm = res.crossmatchResult, units = xm.unitResults, container = $("crossmatchContainer");
-      $("xmMethodSelect").value = xm.method; $("xmMethodRefBadge").textContent = xm.methodRef;
+      UI.renderCrossmatchContext(res);
+      UI.syncXmHeaderAndAlert(xm);
       UI.syncXmStatusBadge(units);
       if (units.length === 0) {
-        container.innerHTML = `<div class="muted-note">No donor units added yet. Click <strong>+ Add Donor Unit</strong> to record donor ABO/Rh, full unit number, linked Red Cell Phenotyping, and tube IAT crossmatch results.</div>`;
+        container.innerHTML = `<div class="muted-note">No donor units added yet. Click <strong>+ Add Donor Unit</strong> to record donor ABO/Rh, full unit number, linked Red Cell Phenotyping, and ${xm.methodType === "IS" ? "Immediate Spin (IS)" : "Tube IAT"} crossmatch results.</div>`;
         return;
       }
       const tsLabel = String(Store.caseState.patient.tsNumber || "").trim() || "TS#";
       const rowsHtml = units.map((ur, idx) => {
-        const u = ur.unit, last6 = Utils.getUnitSuffix(u.unitNumber, 6), parts = UI.getXmRowParts(ur);
+        const u = ur.unit, last6 = Utils.getUnitSuffix(u.unitNumber, 6), parts = UI.getXmRowParts(ur, xm);
         const phaseTds = xm.phases.map(p => {
           const val = ur.reactions[p] ?? "";
           return `<td class="xm-phase-col"><input type="text" maxlength="5" class="${UI.getPhaseInputClass(val, p, ur.reactions)}" data-scope="xm" data-row-type="donor" data-cell-id="${esc(u.id)}" data-phase="${esc(p)}" value="${esc(val)}" placeholder="·" /></td>`;
@@ -1310,7 +1473,7 @@
         return `<tr class="${parts.rowCls}" data-xm-row="${esc(u.id)}">
           <td>
             <input type="text" class="xm-unit-input" placeholder="e.g., C0510 20 254523" data-xm-unit="${esc(u.id)}" data-xm-field="unitNumber" data-focus-key="xm:${esc(u.id)}:unitNumber" value="${esc(u.unitNumber)}" />
-            <div class="muted-note ${last6 ? "" : "hidden"}" data-xm-tube-hint style="font-size:10.5px; margin-top:2px;">XM Tube: <span class="mono-bold" data-xm-tube-val>${esc(`${tsLabel} / ${last6}`)}</span></div>
+            <div class="muted-note ${last6 ? "" : "hidden"}" data-xm-tube-hint style="font-size:10.5px; margin-top:2px;">Susp: <span class="mono-bold" data-xm-susp-val>${esc(last6)}</span> &bull; XM: <span class="mono-bold" data-xm-tube-val>${esc(`${tsLabel} / ${last6}`)}</span></div>
           </td>
           <td>
             <select class="xm-abo-select" data-xm-unit="${esc(u.id)}" data-xm-field="aboRh" aria-label="Donor #${idx + 1} ABO/Rh">
@@ -1322,23 +1485,35 @@
           <td class="no-print" style="width:76px; text-align:center;"><button type="button" class="btn btn-danger btn-sm" data-remove-donor="${esc(u.id)}">Remove</button></td>
         </tr>`;
       }).join("");
-      container.innerHTML = `<div class="xm-table-wrap"><table class="xm-table">
+      container.innerHTML = `<div class="xm-table-wrap"><table class="xm-table" data-xm-phases="${esc(xm.phases.join("|"))}">
         <thead><tr><th>Donor Unit #</th><th>Donor ABO/Rh</th><th>Required Antigen Phenotype</th>${xm.phases.map(p => `<th class="xm-phase-col">${esc(p)}</th>`).join("")}<th>Xmatch Compat</th><th class="no-print">Action</th></tr></thead>
         <tbody>${rowsHtml}</tbody>
       </table></div>`;
     },
     patchCrossmatchSection(res, syncValues = false) {
-      const units = res.crossmatchResult.unitResults, container = $("crossmatchContainer");
+      const xm = res.crossmatchResult, units = xm.unitResults, container = $("crossmatchContainer");
+      UI.renderCrossmatchContext(res);
+      UI.syncXmHeaderAndAlert(xm);
+      const tbl = container?.querySelector("table.xm-table");
+      if (units.length > 0 && (!tbl || tbl.dataset.xmPhases !== xm.phases.join("|"))) return false;
       const rowEls = container ? $$("[data-xm-row]", container) : [];
       if (rowEls.length !== units.length || units.some((u, i) => rowEls[i].dataset.xmRow !== u.unit.id)) return false;
-      if (units.length === 0) return true;
       UI.syncXmStatusBadge(units);
+      if (units.length === 0) return true;
       const tsLabel = String(Store.caseState.patient.tsNumber || "").trim() || "TS#", activeEl = document.activeElement;
       units.forEach((ur, i) => {
-        const tr = rowEls[i], last6 = Utils.getUnitSuffix(ur.unit.unitNumber, 6), parts = UI.getXmRowParts(ur);
+        const tr = rowEls[i], last6 = Utils.getUnitSuffix(ur.unit.unitNumber, 6), parts = UI.getXmRowParts(ur, xm);
         tr.className = parts.rowCls;
+        const unitInp = tr.querySelector('input[data-xm-field="unitNumber"]');
+        if (unitInp && (syncValues || unitInp !== activeEl) && unitInp.value !== (ur.unit.unitNumber || "")) unitInp.value = ur.unit.unitNumber || "";
+        const aboSel = tr.querySelector('select[data-xm-field="aboRh"]');
+        if (aboSel && aboSel !== activeEl && aboSel.value !== (ur.unit.aboRh || "")) aboSel.value = ur.unit.aboRh || "";
         const tubeHint = tr.querySelector("[data-xm-tube-hint]");
-        if (tubeHint) { tubeHint.classList.toggle("hidden", !last6); const v = tubeHint.querySelector("[data-xm-tube-val]"); if (v) v.textContent = `${tsLabel} / ${last6}`; }
+        if (tubeHint) {
+          tubeHint.classList.toggle("hidden", !last6);
+          const sv = tubeHint.querySelector("[data-xm-susp-val]"); if (sv) sv.textContent = last6;
+          const v = tubeHint.querySelector("[data-xm-tube-val]"); if (v) v.textContent = `${tsLabel} / ${last6}`;
+        }
         const aboEl = tr.querySelector("[data-xm-abo-hint]"); if (aboEl) aboEl.innerHTML = parts.aboHint;
         const phEl = tr.querySelector("[data-xm-pheno-td]"); if (phEl) phEl.innerHTML = parts.phenoHtml;
         UI.patchPhaseInputsInRow(tr, ur.reactions, syncValues, activeEl);
@@ -1347,14 +1522,415 @@
       return true;
     },
 
+    /* Direct Antiglobulin Test (DAT) & Differential DAT Renderers & Patchers */
+    getDatFieldClass(val, key, datRes, isNa = false) {
+      if (datRes.fieldErrors?.[key]) return "rxn-input rxn-err";
+      const isEmpty = Config.NOT_TESTED_GRADES.has(lowTrim(val));
+      if (isNa && isEmpty) return "rxn-input rxn-na";
+      const isCc = key === "polyCc" || key === "iggCc" || key === "c3Cc";
+      return `rxn-input ${!isCc && CE.isPositiveReaction(val) ? "rxn-pos" : ""}`.trim();
+    },
+    getDatPresentations(datRes) {
+      const [overallBadgeCls, heroCls] =
+        datRes.overallStatus === "negative" ? ["badge-ok", "is-ok"]
+        : ["positive_igg", "positive_c3", "positive_both"].includes(datRes.overallStatus) ? ["badge-warn", "is-pos"]
+        : ["unable_to_report", "invalid", "discrepancy"].includes(datRes.overallStatus) ? ["badge-err", "is-err"]
+        : datRes.overallStatus === "pending" ? ["badge-warn", "is-warn"]
+        : ["badge-neutral", ""];
+
+      const [polyRowCls, polyBadge] =
+        datRes.polyStatus === "positive_imm" ? ["row-positive", `<span class="badge badge-warn">Positive (Imm) — Diff DAT</span>`]
+        : datRes.polyStatus === "positive_5min" ? ["row-positive", `<span class="badge badge-warn">Positive (5 min) — Diff DAT</span>`]
+        : datRes.polyStatus === "negative" ? ["row-neg", `<span class="badge badge-ok">Negative (0)</span>`]
+        : datRes.polyStatus === "five_min_pending" ? ["row-warn", `<span class="badge badge-warn">5-Min RT Required</span>`]
+        : datRes.polyStatus === "cc_missing" ? ["row-invalid-cc", `<span class="badge badge-err">CC Required (≥ 2+)</span>`]
+        : datRes.polyStatus === "invalid_cc" ? ["row-invalid-cc", `<span class="badge badge-err">Invalid (CC &lt; 2+)</span>`]
+        : datRes.polyStatus === "invalid_grade" || datRes.polyStatus === "incomplete" ? ["row-invalid-cc", `<span class="badge badge-err">${datRes.polyStatus === "incomplete" ? "Incomplete" : "Invalid Grade"}</span>`]
+        : datRes.polyStatus === "saline_positive" ? ["row-invalid-cc", `<span class="badge badge-err">Unable to Report</span>`]
+        : ["", `<span class="muted-note">Pending</span>`];
+
+      const [salRowCls, salBadge] =
+        datRes.salStatus === "positive" ? ["row-invalid-cc", `<span class="badge badge-err">POSITIVE — Unable to Report</span>`]
+        : datRes.salStatus === "negative" ? ["row-neg", `<span class="badge badge-ok">Negative (0)</span>`]
+        : datRes.salStatus === "five_min_pending" ? ["row-warn", `<span class="badge badge-warn">5-Min RT Required</span>`]
+        : datRes.salStatus === "invalid" || datRes.salStatus === "incomplete" ? ["row-invalid-cc", `<span class="badge badge-err">${datRes.salStatus === "incomplete" ? "Incomplete" : "Invalid Grade"}</span>`]
+        : ["", `<span class="muted-note">Pending</span>`];
+
+      const [iggRowCls, iggBadge] =
+        datRes.iggStatus === "positive" ? ["row-positive", `<span class="badge badge-warn">Positive (IgG)</span>`]
+        : datRes.iggStatus === "negative" ? ["row-neg", `<span class="badge badge-ok">Negative (0)</span>`]
+        : datRes.iggStatus === "cc_missing" ? ["row-invalid-cc", `<span class="badge badge-err">CC Required (≥ 2+)</span>`]
+        : datRes.iggStatus === "invalid_cc" ? ["row-invalid-cc", `<span class="badge badge-err">Invalid (CC &lt; 2+)</span>`]
+        : datRes.iggStatus === "invalid" ? ["row-invalid-cc", `<span class="badge badge-err">Invalid Grade</span>`]
+        : ["", `<span class="muted-note">Pending</span>`];
+
+      const [c3RowCls, c3Badge] =
+        datRes.c3Status === "positive_imm" ? ["row-positive", `<span class="badge badge-warn">Positive (Imm)</span>`]
+        : datRes.c3Status === "positive_5min" ? ["row-positive", `<span class="badge badge-warn">Positive (5 min)</span>`]
+        : datRes.c3Status === "negative" ? ["row-neg", `<span class="badge badge-ok">Negative (0)</span>`]
+        : datRes.c3Status === "five_min_pending" ? ["row-warn", `<span class="badge badge-warn">5-Min RT Required</span>`]
+        : datRes.c3Status === "cc_missing" ? ["row-invalid-cc", `<span class="badge badge-err">CC Required (≥ 2+)</span>`]
+        : datRes.c3Status === "invalid_cc" ? ["row-invalid-cc", `<span class="badge badge-err">Invalid (CC &lt; 2+)</span>`]
+        : datRes.c3Status === "invalid" ? ["row-invalid-cc", `<span class="badge badge-err">Invalid Grade</span>`]
+        : ["", `<span class="muted-note">Pending</span>`];
+
+      const [diffIndCls, diffIndTxt] =
+        datRes.salinePositive ? ["badge-err", "Not Indicated (Saline Control Positive)"]
+        : datRes.diffIndicated ? (["positive_igg", "positive_c3", "positive_both"].includes(datRes.overallStatus) ? ["badge-ok", `Complete — ${datRes.interpretation}`] : ["badge-warn", "Required — Positive Polyspecific DAT"])
+        : datRes.polyStatus === "negative" ? ["badge-neutral", "Not Indicated (Poly DAT Negative)"]
+        : datRes.diffActive ? ["badge-blue", "Active (Manual Override)"]
+        : ["badge-neutral", "Indicated if Poly AHG Positive"];
+
+      const polyFiveMinNa = datRes.polyStatus === "positive_imm" || (datRes.salinePositive && !datRes.polyFiveMinNeeded);
+      const polyCcNa = datRes.polyStatus === "positive_imm" || datRes.polyStatus === "positive_5min" || datRes.salinePositive;
+      const iggCcNa = datRes.iggStatus === "positive";
+      const c3FiveMinNa = datRes.c3Status === "positive_imm";
+      const c3CcNa = datRes.c3Status === "positive_imm" || datRes.c3Status === "positive_5min";
+
+      const polyCallouts = [];
+      if (datRes.polyStatus === "five_min_pending") {
+        polyCallouts.push(`<div class="ts-callout ts-callout-info"><span><strong>Step 9 — 5-Minute RT Incubation Required:</strong> Both Polyspecific AHG and Saline Control were 0 at Immediate. Incubate <strong>both tubes</strong> for 5 minutes at room temperature, respin, read macroscopically &amp; microscopically, and record in the Five Minutes column.</span></div>`);
+      } else if (datRes.polyStatus === "cc_missing") {
+        polyCallouts.push(`<div class="ts-callout ts-callout-warn"><span><strong>Step 10 — Check Cells Required:</strong> Both tubes remained negative at 5 minutes. Add 1 drop of IgG-coated Check Cells to the negative <strong>Poly</strong> tube, spin, read macroscopically, and record (must be ≥ 2+).</span></div>`);
+      } else if (datRes.polyStatus === "invalid_cc") {
+        polyCallouts.push(`<div class="ts-callout ts-callout-err"><span><strong>Invalid DAT (Check Cells &lt; 2+):</strong> Poly tube Check Cells must be ≥ 2+. Results are invalid — repeat DAT testing.</span></div>`);
+      } else if (datRes.salinePositive) {
+        polyCallouts.push(`<div class="ts-callout ts-callout-err"><span><strong>Saline Control Positive:</strong> Confirm that all testing reagents and sample were added to the correct tubes and DAT procedure was followed. Repeat testing if error is suspected; if no error is suspected, report DAT Interpretation as <strong>Unable to report</strong>. No additional testing required.</span></div>`);
+      } else if (datRes.diffIndicated) {
+        polyCallouts.push(`<div class="ts-callout ts-callout-warn"><span><strong>Positive Polyspecific DAT (Saline Control 0):</strong> Proceed to <strong>Differential DAT</strong> (Anti-IgG and Anti-C3) below and record final DAT interpretation once Differential DAT is complete.</span></div>`);
+      } else if (datRes.polyStatus === "negative") {
+        polyCallouts.push(`<div class="ts-callout ts-callout-ok"><span><strong>DAT Negative:</strong> Polyspecific AHG and Saline Control were negative at Immediate and 5 minutes with valid Check Cells (≥ 2+). Report DAT Interpretation as <strong>Negative</strong>.</span></div>`);
+      }
+
+      const diffCallouts = [];
+      if (datRes.diffActive) {
+        if (datRes.iggStatus === "cc_missing") {
+          diffCallouts.push(`<div class="ts-callout ts-callout-warn"><span><strong>Anti-IgG Negative — Check Cells Required:</strong> Add 1 drop of IgG-coated Check Cells to the negative <strong>IgG</strong> tube, spin, read macroscopically, and record (must be ≥ 2+).</span></div>`);
+        } else if (datRes.iggStatus === "invalid_cc") {
+          diffCallouts.push(`<div class="ts-callout ts-callout-err"><span><strong>Invalid Anti-IgG (Check Cells &lt; 2+):</strong> Check Cells on the negative Anti-IgG tube were &lt; 2+ — repeat Differential DAT Anti-IgG testing.</span></div>`);
+        }
+        if (datRes.c3Status === "five_min_pending") {
+          diffCallouts.push(`<div class="ts-callout ts-callout-info"><span><strong>Anti-C3 Negative at Immediate — 5-Minute RT Incubation Required:</strong> Incubate the <strong>C3</strong> tube for 5 minutes at room temperature, respin, read macroscopically &amp; microscopically, and record under Five Minutes.</span></div>`);
+        } else if (datRes.c3Status === "cc_missing") {
+          diffCallouts.push(`<div class="ts-callout ts-callout-warn"><span><strong>Anti-C3 Negative at 5 Minutes — Check Cells Required:</strong> Add Check Cells to the negative <strong>C3</strong> tube, spin, read macroscopically, and record (must be ≥ 2+).</span></div>`);
+        } else if (datRes.c3Status === "invalid_cc") {
+          diffCallouts.push(`<div class="ts-callout ts-callout-err"><span><strong>Invalid Anti-C3 (Check Cells &lt; 2+):</strong> Check Cells on the negative Anti-C3 tube were &lt; 2+ — repeat Differential DAT Anti-C3 testing.</span></div>`);
+        }
+        if (datRes.overallStatus === "discrepancy") {
+          diffCallouts.push(`<div class="ts-callout ts-callout-err"><span><strong>DAT Discrepancy:</strong> Polyspecific AHG reacted positive, but both monospecific Anti-IgG (CC ≥ 2+) and Anti-C3 (Immediate &amp; 5 min, CC ≥ 2+) are negative. Verify reagents/labeling and repeat testing.</span></div>`);
+        }
+      }
+
+      return {
+        overallBadgeCls, heroCls,
+        polyRowCls, polyBadge, salRowCls, salBadge, iggRowCls, iggBadge, c3RowCls, c3Badge,
+        diffIndCls, diffIndTxt,
+        polyFiveMinNa, polyCcNa, iggCcNa, c3FiveMinNa, c3CcNa,
+        polyCalloutsHtml: polyCallouts.join(""),
+        diffCalloutsHtml: diffCallouts.join(""),
+      };
+    },
+    syncDatHeaderBadges(res) {
+      const datRes = res.datResult, abo = res.aboRhResult, p = UI.getDatPresentations(datRes), tl = UI.getTubeLabelInfo();
+      const specB = $("datSpecimenBadge");
+      if (specB) specB.textContent = Config.SPECIMEN_TYPES[abo.specimenType] || "Adult Patient";
+      const finB = $("datFinalBadge");
+      if (finB) { finB.className = `badge ${p.overallBadgeCls}`; finB.textContent = datRes.hasAnyEntry ? `DAT: ${datRes.interpretation}` : "Awaiting DAT Reactions"; }
+      const sumB = $("datSummaryStatusBadge");
+      if (sumB) { sumB.className = `badge ${p.overallBadgeCls}`; sumB.textContent = datRes.interpretation; }
+      if ($("btnClearDat")) $("btnClearDat").disabled = !datRes.hasAnyEntry;
+      const guide = $("datTubeGuide");
+      if (guide) {
+        guide.textContent = tl.isDonor
+          ? `Tubes (last 3 digits): ${tl.tubePrefix} poly, ${tl.tubePrefix} sal • Diff: ${tl.tubePrefix} IgG, ${tl.tubePrefix} C3`
+          : `Tubes: ${tl.tubePrefix} poly, ${tl.tubePrefix} sal • Diff: ${tl.tubePrefix} IgG, ${tl.tubePrefix} C3`;
+      }
+      const acNotice = $("datAcNotice");
+      if (acNotice) {
+        if (CE.isCellValidPositive(res.acReactions)) {
+          const acStr = Utils.formatPhaseReactions(res.panelPhases, res.acReactions);
+          acNotice.innerHTML = `<div class="ts-callout ts-callout-info"><span><strong>Positive Autocontrol Detected in Antibody Investigation (${esc(acStr)}):</strong> Direct Antiglobulin Test (DAT) is clinically indicated to investigate <em>in vivo</em> red cell sensitization.</span></div>`;
+        } else {
+          acNotice.innerHTML = "";
+        }
+      }
+    },
+    renderDatPolyTable(res) {
+      const container = $("datPolyContainer");
+      if (!container) return;
+      const datRes = res.datResult, d = Store.caseState.dat || makeEmptyDat();
+      const p = UI.getDatPresentations(datRes), tl = UI.getTubeLabelInfo();
+      const datInp = (rowType, cellId, phase, key, val, isNa, ph) =>
+        `<td class="dat-phase-col"><input type="text" maxlength="5" class="${UI.getDatFieldClass(val, key, datRes, isNa)}" data-scope="dat" data-row-type="${rowType}" data-cell-id="${cellId}" data-phase="${phase}" value="${esc(val || "")}" placeholder="${ph}" /></td>`;
+      const fivePh = datRes.polyFiveMinNeeded ? "Req" : p.polyFiveMinNa ? "N/A" : "If Imm 0";
+      const ccPh = datRes.polyCcNeeded ? "≥ 2+" : p.polyCcNa ? "N/A" : "If 5m 0";
+
+      container.innerHTML = `<div class="ts-table-wrap">
+        <table class="dat-table" data-dat-poly-table>
+          <thead>
+            <tr>
+              <th>Reagent / Tube</th>
+              <th class="dat-phase-col">Immediate</th>
+              <th class="dat-phase-col">Five Minutes (RT)</th>
+              <th class="dat-phase-col">Check Cells (CC)</th>
+              <th>Tube Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="${p.polyRowCls}" data-dat-row="poly">
+              <td>
+                <strong>Polyspecific AHG</strong> <span class="tube-hint" data-dat-tube="poly">${esc(`${tl.tubePrefix} poly`)}</span>
+                <span class="dat-reagent-sub">Anti-IgG + Anti-C3 (2 drops)</span>
+              </td>
+              ${datInp("poly", "POLY", "imm", "polyImm", d.poly?.imm, false, "·")}
+              ${datInp("poly", "POLY", "fiveMin", "polyFiveMin", d.poly?.fiveMin, p.polyFiveMinNa, fivePh)}
+              ${datInp("poly", "POLY", "cc", "polyCc", d.poly?.cc, p.polyCcNa, ccPh)}
+              <td data-dat-status="poly">${p.polyBadge}</td>
+            </tr>
+            <tr class="${p.salRowCls}" data-dat-row="saline">
+              <td>
+                <strong>Saline Control</strong> <span class="tube-hint" data-dat-tube="sal">${esc(`${tl.tubePrefix} sal`)}</span>
+                <span class="dat-reagent-sub">0.9% Saline (2 drops, parallel control — confirm micro if neg)</span>
+              </td>
+              ${datInp("saline", "SAL", "imm", "salImm", d.saline?.imm, false, "·")}
+              ${datInp("saline", "SAL", "fiveMin", "salFiveMin", d.saline?.fiveMin, p.polyFiveMinNa, fivePh)}
+              <td class="dat-phase-col"><span class="na-cell">N/A</span></td>
+              <td data-dat-status="saline">${p.salBadge}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div data-dat-poly-callouts>${p.polyCalloutsHtml}</div>`;
+    },
+    patchDatPolyTable(res, syncValues = false) {
+      const container = $("datPolyContainer");
+      const tbl = container?.querySelector("[data-dat-poly-table]");
+      if (!tbl) return false;
+      const datRes = res.datResult, d = Store.caseState.dat || makeEmptyDat();
+      const p = UI.getDatPresentations(datRes), tl = UI.getTubeLabelInfo(), activeEl = document.activeElement;
+      const fivePh = datRes.polyFiveMinNeeded ? "Req" : p.polyFiveMinNa ? "N/A" : "If Imm 0";
+      const ccPh = datRes.polyCcNeeded ? "≥ 2+" : p.polyCcNa ? "N/A" : "If 5m 0";
+
+      const polyTr = tbl.querySelector('[data-dat-row="poly"]');
+      const salTr = tbl.querySelector('[data-dat-row="saline"]');
+      if (!polyTr || !salTr) return false;
+
+      polyTr.className = p.polyRowCls;
+      salTr.className = p.salRowCls;
+      const polyHint = polyTr.querySelector('[data-dat-tube="poly"]'); if (polyHint) polyHint.textContent = `${tl.tubePrefix} poly`;
+      const salHint = salTr.querySelector('[data-dat-tube="sal"]'); if (salHint) salHint.textContent = `${tl.tubePrefix} sal`;
+      const polySt = polyTr.querySelector('[data-dat-status="poly"]'); if (polySt) polySt.innerHTML = p.polyBadge;
+      const salSt = salTr.querySelector('[data-dat-status="saline"]'); if (salSt) salSt.innerHTML = p.salBadge;
+
+      const patchInp = (tr, phase, key, val, isNa, ph) => {
+        const inp = tr.querySelector(`.rxn-input[data-phase="${phase}"]`);
+        if (!inp) return;
+        const v = val || "";
+        if ((syncValues || inp !== activeEl) && inp.value !== v) inp.value = v;
+        const nextCls = UI.getDatFieldClass(v, key, datRes, isNa);
+        if (inp.className !== nextCls) inp.className = nextCls;
+        if (inp.placeholder !== ph) inp.placeholder = ph;
+      };
+      patchInp(polyTr, "imm", "polyImm", d.poly?.imm, false, "·");
+      patchInp(polyTr, "fiveMin", "polyFiveMin", d.poly?.fiveMin, p.polyFiveMinNa, fivePh);
+      patchInp(polyTr, "cc", "polyCc", d.poly?.cc, p.polyCcNa, ccPh);
+      patchInp(salTr, "imm", "salImm", d.saline?.imm, false, "·");
+      patchInp(salTr, "fiveMin", "salFiveMin", d.saline?.fiveMin, p.polyFiveMinNa, fivePh);
+
+      const callEl = container.querySelector("[data-dat-poly-callouts]");
+      if (callEl) callEl.innerHTML = p.polyCalloutsHtml;
+      return true;
+    },
+    syncDatDiffHeader(res) {
+      const datRes = res.datResult, p = UI.getDatPresentations(datRes);
+      const card = $("datDiffCard"), chk = $("chkPerformDiffDat"), indB = $("datDiffIndBadge"), bodyWrap = $("datDiffBodyWrap");
+      if (card) {
+        card.classList.toggle("dat-card-indicated", datRes.diffIndicated && !["positive_igg", "positive_c3", "positive_both"].includes(datRes.overallStatus));
+        card.classList.toggle("dat-card-invalid", datRes.iggStatus === "invalid_cc" || datRes.iggStatus === "invalid" || datRes.c3Status === "invalid_cc" || datRes.c3Status === "invalid" || datRes.overallStatus === "discrepancy");
+      }
+      if (chk) {
+        chk.checked = Boolean(datRes.diffActive);
+        chk.disabled = Boolean(datRes.diffIndicated);
+        chk.title = datRes.diffIndicated ? "Automatically enabled because Polyspecific DAT is positive" : "Manually perform Differential DAT";
+      }
+      if (indB) { indB.className = `badge ${p.diffIndCls}`; indB.textContent = p.diffIndTxt; }
+      if (bodyWrap) bodyWrap.classList.toggle("hidden", !datRes.diffActive);
+    },
+    renderDatDiffTable(res) {
+      UI.syncDatDiffHeader(res);
+      const container = $("datDiffContainer");
+      if (!container) return;
+      const datRes = res.datResult, d = Store.caseState.dat || makeEmptyDat();
+      if (!datRes.diffActive) { container.innerHTML = ""; return; }
+      const p = UI.getDatPresentations(datRes), tl = UI.getTubeLabelInfo();
+      const datInp = (rowType, cellId, phase, key, val, isNa, ph) =>
+        `<td class="dat-phase-col"><input type="text" maxlength="5" class="${UI.getDatFieldClass(val, key, datRes, isNa)}" data-scope="dat" data-row-type="${rowType}" data-cell-id="${cellId}" data-phase="${phase}" value="${esc(val || "")}" placeholder="${ph}" /></td>`;
+      const iggCcPh = datRes.iggCcNeeded ? "≥ 2+" : p.iggCcNa ? "N/A" : "If Imm 0";
+      const c3FivePh = datRes.c3FiveMinNeeded ? "Req" : p.c3FiveMinNa ? "N/A" : "If Imm 0";
+      const c3CcPh = datRes.c3CcNeeded ? "≥ 2+" : p.c3CcNa ? "N/A" : "If 5m 0";
+
+      container.innerHTML = `<div class="ts-table-wrap">
+        <table class="dat-table" data-dat-diff-table>
+          <thead>
+            <tr>
+              <th>Monospecific Reagent / Tube</th>
+              <th class="dat-phase-col">Immediate</th>
+              <th class="dat-phase-col">Five Minutes (RT)</th>
+              <th class="dat-phase-col">Check Cells (CC)</th>
+              <th>Tube Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="${p.iggRowCls}" data-dat-row="igg">
+              <td>
+                <strong>Monospecific Anti-IgG</strong> <span class="tube-hint" data-dat-tube="igg">${esc(`${tl.tubePrefix} IgG`)}</span>
+                <span class="dat-reagent-sub">2 drops Anti-IgG (add CC ≥ 2+ if negative)</span>
+              </td>
+              ${datInp("igg", "IGG", "imm", "iggImm", d.igg?.imm, false, "·")}
+              <td class="dat-phase-col"><span class="na-cell">N/A</span></td>
+              ${datInp("igg", "IGG", "cc", "iggCc", d.igg?.cc, p.iggCcNa, iggCcPh)}
+              <td data-dat-status="igg">${p.iggBadge}</td>
+            </tr>
+            <tr class="${p.c3RowCls}" data-dat-row="c3">
+              <td>
+                <strong>Monospecific Anti-C3</strong> <span class="tube-hint" data-dat-tube="c3">${esc(`${tl.tubePrefix} C3`)}</span>
+                <span class="dat-reagent-sub">2 drops Anti-C3 AHG (5 min RT &amp; CC ≥ 2+ if negative)</span>
+              </td>
+              ${datInp("c3", "C3", "imm", "c3Imm", d.c3?.imm, false, "·")}
+              ${datInp("c3", "C3", "fiveMin", "c3FiveMin", d.c3?.fiveMin, p.c3FiveMinNa, c3FivePh)}
+              ${datInp("c3", "C3", "cc", "c3Cc", d.c3?.cc, p.c3CcNa, c3CcPh)}
+              <td data-dat-status="c3">${p.c3Badge}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div data-dat-diff-callouts>${p.diffCalloutsHtml}</div>`;
+    },
+    patchDatDiffTable(res, syncValues = false) {
+      UI.syncDatDiffHeader(res);
+      const datRes = res.datResult, container = $("datDiffContainer");
+      if (!container) return true;
+      const tbl = container.querySelector("[data-dat-diff-table]");
+      if (!datRes.diffActive) { if (tbl) container.innerHTML = ""; return true; }
+      if (!tbl) { UI.renderDatDiffTable(res); return true; }
+
+      const d = Store.caseState.dat || makeEmptyDat();
+      const p = UI.getDatPresentations(datRes), tl = UI.getTubeLabelInfo(), activeEl = document.activeElement;
+      const iggCcPh = datRes.iggCcNeeded ? "≥ 2+" : p.iggCcNa ? "N/A" : "If Imm 0";
+      const c3FivePh = datRes.c3FiveMinNeeded ? "Req" : p.c3FiveMinNa ? "N/A" : "If Imm 0";
+      const c3CcPh = datRes.c3CcNeeded ? "≥ 2+" : p.c3CcNa ? "N/A" : "If 5m 0";
+      const iggTr = tbl.querySelector('[data-dat-row="igg"]'), c3Tr = tbl.querySelector('[data-dat-row="c3"]');
+      if (!iggTr || !c3Tr) return false;
+
+      iggTr.className = p.iggRowCls; c3Tr.className = p.c3RowCls;
+      const iggHint = iggTr.querySelector('[data-dat-tube="igg"]'); if (iggHint) iggHint.textContent = `${tl.tubePrefix} IgG`;
+      const c3Hint = c3Tr.querySelector('[data-dat-tube="c3"]'); if (c3Hint) c3Hint.textContent = `${tl.tubePrefix} C3`;
+      const iggSt = iggTr.querySelector('[data-dat-status="igg"]'); if (iggSt) iggSt.innerHTML = p.iggBadge;
+      const c3St = c3Tr.querySelector('[data-dat-status="c3"]'); if (c3St) c3St.innerHTML = p.c3Badge;
+
+      const patchInp = (tr, phase, key, val, isNa, ph) => {
+        const inp = tr.querySelector(`.rxn-input[data-phase="${phase}"]`);
+        if (!inp) return;
+        const v = val || "";
+        if ((syncValues || inp !== activeEl) && inp.value !== v) inp.value = v;
+        const nextCls = UI.getDatFieldClass(v, key, datRes, isNa);
+        if (inp.className !== nextCls) inp.className = nextCls;
+        if (inp.placeholder !== ph) inp.placeholder = ph;
+      };
+      patchInp(iggTr, "imm", "iggImm", d.igg?.imm, false, "·");
+      patchInp(iggTr, "cc", "iggCc", d.igg?.cc, p.iggCcNa, iggCcPh);
+      patchInp(c3Tr, "imm", "c3Imm", d.c3?.imm, false, "·");
+      patchInp(c3Tr, "fiveMin", "c3FiveMin", d.c3?.fiveMin, p.c3FiveMinNa, c3FivePh);
+      patchInp(c3Tr, "cc", "c3Cc", d.c3?.cc, p.c3CcNa, c3CcPh);
+
+      const callEl = container.querySelector("[data-dat-diff-callouts]");
+      if (callEl) callEl.innerHTML = p.diffCalloutsHtml;
+      return true;
+    },
+    renderDatSummary(res) {
+      const grid = $("datSummaryGrid");
+      if (!grid) return;
+      const datRes = res.datResult, p = UI.getDatPresentations(datRes);
+
+      const stepLi = (state, text) => {
+        const [cls, sym] = state === "done" ? ["is-done", "✓"] : state === "next" ? ["is-next", "!"] : state === "err" ? ["is-err", "✕"] : state === "skip" ? ["is-skip", "–"] : ["", "•"];
+        return `<li><span class="dat-step-dot ${cls}" aria-hidden="true">${sym}</span><span>${text}</span></li>`;
+      };
+      const immDone = datRes.hasAnyPoly && !["awaiting", "incomplete", "invalid_grade"].includes(datRes.polyStatus);
+      const step1 = !datRes.hasAnyPoly ? "todo" : (datRes.polyStatus === "incomplete" || datRes.polyStatus === "invalid_grade") ? "err" : datRes.salinePositive ? "err" : "done";
+      const step2 = datRes.polyStatus === "positive_imm" || (datRes.salinePositive && !datRes.polyFiveMinNeeded) ? "skip"
+        : datRes.polyStatus === "five_min_pending" ? "next"
+        : datRes.polyFiveMinNeeded && datRes.polyStatus === "incomplete" ? "err"
+        : datRes.polyFiveMinNeeded ? (datRes.salinePositive ? "err" : "done") : "todo";
+      const step3 = datRes.polyStatus === "negative" ? "done"
+        : datRes.polyStatus === "cc_missing" ? "next"
+        : datRes.polyStatus === "invalid_cc" ? "err"
+        : (datRes.diffIndicated || datRes.salinePositive) ? "skip" : "todo";
+      const step4 = !datRes.diffActive ? (datRes.polyStatus === "negative" || datRes.salinePositive ? "skip" : "todo")
+        : (datRes.iggStatus === "positive" || datRes.iggStatus === "negative") ? "done"
+        : (datRes.iggStatus === "invalid_cc" || datRes.iggStatus === "invalid") ? "err"
+        : "next";
+      const step5 = !datRes.diffActive ? (datRes.polyStatus === "negative" || datRes.salinePositive ? "skip" : "todo")
+        : (datRes.c3Status === "positive_imm" || datRes.c3Status === "positive_5min" || datRes.c3Status === "negative") ? "done"
+        : (datRes.c3Status === "invalid_cc" || datRes.c3Status === "invalid") ? "err"
+        : "next";
+
+      const isFinalized = ["negative", "positive_igg", "positive_c3", "positive_both", "unable_to_report"].includes(datRes.overallStatus);
+      grid.innerHTML = `
+        <div class="result-box">
+          <div class="result-box-label">DAT Interpretation</div>
+          <div class="dat-hero ${p.heroCls}">${esc(datRes.interpretation)}</div>
+          <div class="muted-note">${esc(datRes.nextStep)}</div>
+          <div><span class="badge ${p.overallBadgeCls}">${isFinalized ? "Ready to Report" : datRes.hasAnyEntry ? "Action Required" : "Awaiting Entry"}</span></div>
+        </div>
+        <div class="result-box">
+          <div class="result-box-label">SOP Workflow Progress</div>
+          <ul class="dat-checklist">
+            ${stepLi(step1, `<strong>Immediate Poly &amp; Saline Control:</strong> ${immDone ? (datRes.salinePositive ? "Saline Control positive" : datRes.polyStatus === "positive_imm" ? "Poly positive, Saline 0" : "Both negative (0)") : "Enter Immediate results"}`)}
+            ${stepLi(step2, `<strong>5-Min RT Incubation (Poly &amp; Saline):</strong> ${step2 === "skip" ? "Not required" : step2 === "next" ? "Incubate both tubes 5 min RT" : step2 === "done" ? (datRes.polyStatus === "positive_5min" ? "Poly positive at 5 min" : "Both negative at 5 min") : "If Imm both 0"}`)}
+            ${stepLi(step3, `<strong>Poly Check Cells (≥ 2+):</strong> ${step3 === "skip" ? "Not required" : step3 === "done" ? "Valid (≥ 2+)" : step3 === "err" ? "Invalid (&lt; 2+) — repeat" : step3 === "next" ? "Add CC to negative Poly tube" : "If Poly 0 at 5 min"}`)}
+            ${stepLi(step4, `<strong>Differential Anti-IgG (+ CC if neg):</strong> ${step4 === "skip" ? "Not indicated" : datRes.iggStatus === "positive" ? "Positive" : datRes.iggStatus === "negative" ? "Negative (CC ≥ 2+)" : datRes.iggStatus === "cc_missing" ? "Add CC to negative IgG tube" : datRes.iggStatus === "invalid_cc" ? "CC &lt; 2+ — repeat Anti-IgG" : "Pending"}`)}
+            ${stepLi(step5, `<strong>Differential Anti-C3 (+ 5 min &amp; CC if neg):</strong> ${step5 === "skip" ? "Not indicated" : datRes.c3Status === "positive_imm" ? "Positive (Imm)" : datRes.c3Status === "positive_5min" ? "Positive (5 min)" : datRes.c3Status === "negative" ? "Negative (5 min, CC ≥ 2+)" : datRes.c3Status === "five_min_pending" ? "Incubate C3 tube 5 min RT" : datRes.c3Status === "cc_missing" ? "Add CC to negative C3 tube" : datRes.c3Status === "invalid_cc" ? "CC &lt; 2+ — repeat Anti-C3" : "Pending"}`)}
+          </ul>
+        </div>
+        <div class="result-box">
+          <div class="result-box-label">Clinical Indications &amp; SOP Notes</div>
+          <div class="ts-inherit-kv">
+            <div><strong>Indications:</strong> Hemolytic disease of the newborn (HDN), Autoimmune hemolytic anemia (AIHA), Transfusion reactions, Drug-induced sensitization.</div>
+            <div style="margin-top:0.35rem;"><strong>Reading Reminders:</strong> Read promptly after centrifugation (delay can dissociate bound IgG and neutralize AHG). If cell button is too small after washing, repeat with a ~5% suspension. Confirm all negative reactions microscopically (including Saline Control even when Poly is macroscopically positive).</div>
+          </div>
+        </div>`;
+    },
+    renderDatSection(res) {
+      UI.syncDatHeaderBadges(res);
+      UI.renderDatPolyTable(res);
+      UI.renderDatDiffTable(res);
+      UI.renderDatSummary(res);
+    },
+    patchDatSection(res, syncValues = false) {
+      UI.syncDatHeaderBadges(res);
+      const polyOk = UI.patchDatPolyTable(res, syncValues);
+      const diffOk = UI.patchDatDiffTable(res, syncValues);
+      UI.renderDatSummary(res);
+      return polyOk && diffOk;
+    },
+
     syncSettingsNavDot() {
       const navDot = $("settingsNavBadge");
       if (!navDot) return;
       const hasSavedCustom = !Storage.areSettingsEqual(Store.settings, Config.buildDefaultSettings());
+      const hasUnsavedLibEdit = Boolean(Store.libraryUi.editorDraft && Store.libraryUi.editorDirty);
       navDot.classList.remove("is-unsaved", "is-custom");
-      if (Store.settingsUi.dirty) { navDot.classList.remove("hidden"); navDot.classList.add("is-unsaved"); navDot.title = "Unsaved settings changes"; }
-      else if (hasSavedCustom) { navDot.classList.remove("hidden"); navDot.classList.add("is-custom"); navDot.title = "Saved custom settings active (differs from default)"; }
-      else { navDot.classList.add("hidden"); navDot.title = ""; }
+      if (Store.settingsUi.dirty || hasUnsavedLibEdit) {
+        navDot.classList.remove("hidden"); navDot.classList.add("is-unsaved");
+        navDot.title = Store.settingsUi.dirty && hasUnsavedLibEdit ? "Unsaved policy settings and antigram lot edits"
+          : Store.settingsUi.dirty ? "Unsaved exclusion/marking settings changes" : "Unsaved antigram lot edits";
+      } else if (hasSavedCustom) {
+        navDot.classList.remove("hidden"); navDot.classList.add("is-custom");
+        navDot.title = "Saved custom settings active (differs from default)";
+      } else {
+        navDot.classList.add("hidden"); navDot.title = "";
+      }
     },
     syncPolicyBadges() {
       const defSet = Config.buildDefaultSettings(), globalLabel = CE.describeRule(Store.settings.globalDosageRule);
@@ -1403,6 +1979,7 @@
         if (!allScPatched && res.selectedCellResults.length > 0) UI.renderSelectedCellsSection(res);
         if (!UI.patchPhenotypeCards(res, syncValues)) UI.renderPhenotypes(res);
         if (!UI.patchCrossmatchSection(res, syncValues)) UI.renderCrossmatchSection(res);
+        if (!UI.patchDatSection(res, syncValues)) UI.renderDatSection(res);
         return res;
       } finally { Store.ui.isRenderingInvestigation = false; }
     },
@@ -1416,6 +1993,7 @@
       if (!UI.patchAboRhSection(res, false)) UI.renderAboRhSection(res);
       if (!UI.patchScreenSection(res, false)) UI.renderScreenSection(res);
       UI.renderInheritedTypeScreenSection(res);
+      if (!UI.patchDatSection(res, false)) UI.renderDatSection(res);
       return res;
     },
     renderAll(preserveFocus = false) {
@@ -1444,6 +2022,7 @@
         UI.renderResultsSummary(res);
         UI.renderPhenotypes(res);
         UI.renderCrossmatchSection(res);
+        UI.renderDatSection(res);
         UI.syncStickySummaryVisibility();
 
         $$(".antigram-scroll[data-scroll-id]").forEach(el => { if (el.dataset.scrollId in savedScrolls) el.scrollLeft = savedScrolls[el.dataset.scrollId]; });
@@ -1532,11 +2111,12 @@
         const r = Number(td.dataset.row), ag = td.dataset.cycleAg, cur = draft.cells[r].antigens[ag] ?? "0";
         const next = cur === "0" ? "+" : cur === "+" ? "/" : "0";
         draft.cells[r].antigens[ag] = next; Store.libraryUi.editorDirty = true; td.innerHTML = `<span>${next}</span>`;
+        UI.syncLibrarySectionHeader();
       };
       tbl.oninput = e => {
         const inp = e.target;
-        if (inp.dataset.edMeta) { draft.cells[Number(inp.dataset.row)][inp.dataset.edMeta] = inp.value; Store.libraryUi.editorDirty = true; }
-        else if (inp.dataset.edAg) { draft.cells[Number(inp.dataset.edRow)].antigens[inp.dataset.edAg] = inp.value; Store.libraryUi.editorDirty = true; }
+        if (inp.dataset.edMeta) { draft.cells[Number(inp.dataset.row)][inp.dataset.edMeta] = inp.value; Store.libraryUi.editorDirty = true; UI.syncLibrarySectionHeader(); }
+        else if (inp.dataset.edAg) { draft.cells[Number(inp.dataset.edRow)].antigens[inp.dataset.edAg] = inp.value; Store.libraryUi.editorDirty = true; UI.syncLibrarySectionHeader(); }
       };
       tbl.onclick = e => {
         if (!Store.libraryUi.editorClickCycle) return;
@@ -1555,10 +2135,35 @@
         if (!isInp && (e.key === " " || e.key === "Enter")) { e.preventDefault(); cycleCell(el); }
       };
     },
-    closeEditorImmediate() { clearEditorUiState(); $("lotEditorCard").classList.add("hidden"); UI.renderLibraryTable(); },
+    syncLibrarySectionHeader() {
+      const open = Store.settingsUi.expandedSections.has("library");
+      const card = $("librarySettingsCard"), hdr = $("librarySectionHeader"), chev = $("librarySectionChevron"), body = $("librarySectionBody");
+      if (card) card.classList.toggle("is-collapsed", !open);
+      if (hdr) {
+        hdr.setAttribute("aria-expanded", String(open));
+        hdr.title = `Click or press Enter to ${open ? "collapse" : "expand"} Antigram Library`;
+      }
+      if (chev) chev.textContent = open ? "▾" : "▸";
+      if (body) body.classList.toggle("hidden", !open);
+      const lotEd = $("lotEditorCard");
+      if (lotEd) {
+        const showNewEd = open && Boolean(Store.libraryUi.editorDraft) && !Store.libraryUi.editingLotId;
+        lotEd.classList.toggle("hidden", !showNewEd);
+      }
+      const total = Store.library.length;
+      const panels = Store.library.filter(l => l.type === "Panel").length;
+      const screens = Store.library.filter(l => l.type === "Screen").length;
+      const selected = Store.library.filter(l => l.type === "Selected Cells").length;
+      if ($("libTotalBadge")) $("libTotalBadge").textContent = `${total} Lot${total === 1 ? "" : "s"}`;
+      if ($("libBreakdownBadge")) $("libBreakdownBadge").textContent = `${panels} Panels • ${screens} Screens • ${selected} Selected`;
+      const isDirty = Boolean(Store.libraryUi.editorDraft && Store.libraryUi.editorDirty);
+      if ($("libEditorDirtyBadge")) $("libEditorDirtyBadge").classList.toggle("hidden", !isDirty);
+      UI.syncSettingsNavDot();
+    },
+    closeEditorImmediate() { clearEditorUiState(); $("lotEditorCard").classList.add("hidden"); UI.syncLibrarySectionHeader(); UI.renderLibraryTable(); },
     guardUnsavedEditor(onSafe) {
       if (Store.libraryUi.editorDraft && Store.libraryUi.editorDirty) {
-        UI.openConfirm("Discard Unsaved Antigram Changes?", "You have unsaved edits in the currently open antigram editor. Discard them and continue?", () => { Store.libraryUi.editorDirty = false; onSafe(); });
+        UI.openConfirm("Discard Unsaved Antigram Changes?", "You have unsaved edits in the currently open antigram editor. Discard them and continue?", () => { Store.libraryUi.editorDirty = false; UI.syncLibrarySectionHeader(); onSafe(); });
       } else onSafe();
     },
     wireEditorContainer(container, isInline) {
@@ -1569,12 +2174,13 @@
       const syncMeta = () => {
         Object.assign(draft, { name: q(".ed-name").value, type: q(".ed-type").value, concentration: q(".ed-conc").value, lotNumber: q(".ed-lot").value, expDate: q(".ed-exp").value });
         Store.libraryUi.editorDirty = true;
+        UI.syncLibrarySectionHeader();
       };
       const resizeCells = target => {
         const count = Math.max(1, Math.min(30, Number(target) || 1));
         while (draft.cells.length < count) draft.cells.push({ cellId: String(draft.cells.length + 1), rh: "", donor: "", antigens: Object.fromEntries(draft.antigens.map(ag => [ag, "0"])) });
         if (draft.cells.length > count) draft.cells.length = count;
-        q(".ed-row-count").value = draft.cells.length; Store.libraryUi.editorDirty = true; UI.renderEditorMatrixInto(container);
+        q(".ed-row-count").value = draft.cells.length; Store.libraryUi.editorDirty = true; UI.syncLibrarySectionHeader(); UI.renderEditorMatrixInto(container);
       };
       q(".ed-name").addEventListener("input", syncMeta); q(".ed-lot").addEventListener("input", syncMeta); q(".ed-exp").addEventListener("change", syncMeta);
       [".ed-type", ".ed-conc"].forEach(s => q(s).addEventListener("change", () => { syncMeta(); if (!isInline) resizeCells(Utils.getDefaultRowCount(draft.type, draft.concentration)); }));
@@ -1584,7 +2190,7 @@
         const ag = chk.value;
         if (chk.checked && !draft.antigens.includes(ag)) { draft.antigens.push(ag); draft.cells.forEach(c => { if (!(ag in c.antigens)) c.antigens[ag] = "0"; }); }
         else if (!chk.checked) draft.antigens = draft.antigens.filter(x => x !== ag);
-        Store.libraryUi.editorDirty = true; UI.renderEditorMatrixInto(container);
+        Store.libraryUi.editorDirty = true; UI.syncLibrarySectionHeader(); UI.renderEditorMatrixInto(container);
       }));
       q(".ed-add-row").addEventListener("click", () => resizeCells(draft.cells.length + 1));
       q(".ed-rem-row").addEventListener("click", () => { if (draft.cells.length > 1) resizeCells(draft.cells.length - 1); });
@@ -1603,7 +2209,7 @@
           return;
         }
         const { saved, savedLotNum } = Actions.saveEditedLot(draft);
-        $("lotEditorCard").classList.add("hidden"); UI.renderLibraryTable(); UI.renderAll();
+        $("lotEditorCard").classList.add("hidden"); UI.renderLibraryTable(); UI.renderSettingsTab(); UI.renderAll();
         UI.showToast(saved ? `Saved lot ${savedLotNum} to library.` : `Saved lot ${savedLotNum} in memory, but browser storage failed (quota or storage blocked). Export JSON to back up.`, saved ? "ok" : "warn");
       });
     },
@@ -1630,6 +2236,7 @@
       });
     },
     renderLibraryTable() {
+      UI.syncLibrarySectionHeader();
       UI.updateLibrarySortHeaders();
       const search = $("libSearch").value.trim().toLowerCase(), typeF = $("libTypeFilter").value, concF = $("libConcFilter").value;
       const filtered = UI.sortLibraryItems(Store.library.filter(l =>
@@ -1706,6 +2313,7 @@
     },
     openInlineLotEditor(existingLot) {
       UI.guardUnsavedEditor(() => {
+        Store.settingsUi.expandedSections.add("library");
         $("lotEditorCard").classList.add("hidden");
         clearEditorUiState();
         Store.libraryUi.editingLotId = existingLot.id;
@@ -1717,6 +2325,7 @@
     },
     openNewLotEditor(prefillLot = null) {
       UI.guardUnsavedEditor(() => {
+        Store.settingsUi.expandedSections.add("library");
         clearEditorUiState();
         if (prefillLot) { Store.libraryUi.editorDraft = Utils.deepClone(prefillLot); Store.libraryUi.editorDirty = true; }
         else {
@@ -1868,10 +2477,11 @@
       </div><div class="muted-note" data-rb-preview="${esc(`${scopeType}:${scopeKey}`)}">${UI.buildRulePreviewHtml(rule, previewPrefix)}</div></div></div>`;
     },
     renderSettingsTab() {
-      const container = $("tab-settings"); if (!container) return;
+      const policyEl = $("settingsPolicySection"), storageEl = $("settingsStorageSection");
+      if (!policyEl || !storageEl) return;
       const draft = Store.settingsUi.draft, { globalRule, customCount, isGlobalDefault, allAtDefault } = UI.getSettingsDraftSummary(draft);
       const gbDesc = CE.describeRule(globalRule);
-      UI.syncSettingsNavDot();
+      UI.syncLibrarySectionHeader();
       const presetOpts = (allowAllelic, selKey = null) => Config.RULE_PRESETS.filter(p => !p.requiresAllele || allowAllelic)
         .map(p => `<option value="${esc(p.key)}" ${selKey === p.key ? "selected" : ""}>${esc(p.label)}</option>`).join("");
 
@@ -1942,10 +2552,11 @@
         </div>`;
       };
 
-      container.innerHTML = `
+      policyEl.innerHTML = `
+        <div class="settings-group-heading">Clinical Policy — Antibody Exclusion &amp; Antigram Marking</div>
         <div class="settings-action-bar ${Store.settingsUi.dirty ? "is-dirty" : ""}">
           <div class="flex-row">
-            <strong>Exclusion &amp; Marking Policy Settings</strong>
+            <strong>Exclusion &amp; Marking Policy</strong>
             <span class="badge ${Store.settingsUi.dirty ? "badge-warn" : "badge-ok"}" data-settings-status-badge>${Store.settingsUi.dirty ? "Unsaved Changes" : "Saved &amp; Active"}</span>
             <span class="badge badge-blue" data-top-global-badge>Global: ${esc(gbDesc)}</span>
             <span class="badge ${customCount ? "badge-blue" : "badge-neutral"}" data-top-custom-badge>${customCount} Custom Override${customCount === 1 ? "" : "s"}</span>
@@ -1990,10 +2601,15 @@
             <label class="radio-card" style="background:#ffffff;"><input type="radio" name="setTabMarking" value="all" ${!draft.stopMarkingWhenExcluded ? "checked" : ""} />
               <div><strong>Mark All Negative Cells</strong><div class="muted-note">Displays / and X zygosity marks on every non-reacting cell across the entire antigram.</div></div>
             </label>
-          </div></div>`)}
-        ${settingsCard("cache", "Browser Storage &amp; Cache", "Reset local browser storage and restore factory defaults", "",
-            `<div class="card-body"><div class="settings-cache-row">
-            <div class="muted-note">Clears all saved custom exclusion settings and custom/edited Antigram Library lots stored in this browser, reloads all CSV lots from antigram_library/, and resets the active investigation case.</div>
+          </div></div>`)}`;
+
+      const savedAllDefault = Storage.areSettingsEqual(Store.settings, Config.buildDefaultSettings());
+      storageEl.innerHTML = `
+        <div class="settings-group-heading">System &amp; Storage</div>
+        ${settingsCard("cache", "Browser Storage &amp; Cache", "Reset local browser storage and restore factory defaults",
+          `<span class="badge badge-neutral">${Store.library.length} Library Lot${Store.library.length === 1 ? "" : "s"} &bull; ${savedAllDefault ? "SOP Defaults" : "Custom Policy"}</span>`,
+          `<div class="card-body"><div class="settings-cache-row">
+            <div class="muted-note">Clears all saved custom exclusion settings and custom/edited Antigram Library lots stored in this browser, reloads all CSV lots from antigram_library/, and resets the active case.</div>
             <button type="button" class="btn btn-danger" id="btnClearCache">Clear Cache</button>
           </div></div>`)}`;
     },
@@ -2044,8 +2660,11 @@
       $$(".nav-tab").forEach(t => t.classList.toggle("active", t.dataset.tab === tabName));
       $$(".tab-view").forEach(v => v.classList.toggle("active", v.id === `tab-${tabName}`));
       document.documentElement.classList.toggle("has-persistent-summary-bar", tabName !== "type-screen");
-      if (tabName === "library") UI.renderLibraryTable();
-      else if (tabName === "settings") { if (!Store.settingsUi.dirty) Store.settingsUi.draft = Utils.deepClone(Store.settings); UI.renderSettingsTab(); }
+      if (tabName === "settings") {
+        if (!Store.settingsUi.dirty) Store.settingsUi.draft = Utils.deepClone(Store.settings);
+        UI.renderSettingsTab();
+        UI.renderLibraryTable();
+      }
       if (prev !== tabName) window.scrollTo(0, Store.ui.tabScrollY[tabName] || 0);
       UI.updateSummaryBarActionLabel(); UI.syncStickySummaryVisibility();
     },
@@ -2150,7 +2769,7 @@
       const matching = Store.library.filter(l => l.type === "Selected Cells" && l.concentration === reqConc);
       if (matching.length === 0) {
         sel.innerHTML = `<option value="" disabled selected>No ${reqConc} Selected Cells lots in Library</option>`;
-        $("scCellPicker").innerHTML = `<div class="muted-note">Add a <strong>${reqConc} Selected Cells</strong> lot in the Antigram Library tab first.</div>`;
+        $("scCellPicker").innerHTML = `<div class="muted-note">Add a <strong>${reqConc} Selected Cells</strong> lot in <strong>Settings → Antigram Library</strong> first.</div>`;
         UI.syncSelectedCellsPickerState();
         btn.disabled = true;
       } else {
