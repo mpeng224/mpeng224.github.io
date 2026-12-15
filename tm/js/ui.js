@@ -1203,7 +1203,7 @@
               </select>
             </div>` : ""}
           </div>
-          <table class="pheno-table"><thead><tr><th>Sample / Control</th><th class="col-center">Result</th><th class="col-center">CC</th><th>Status</th></tr></thead><tbody>
+          <div class="ts-table-wrap"><table class="pheno-table"><thead><tr><th>Sample / Control</th><th class="col-center">Result</th><th class="col-center">CC</th><th>Status</th></tr></thead><tbody>
             <tr class="${p.ptRowCls}" data-pheno-row="patient">
               <td><strong>Patient Cells</strong> <span class="tube-hint" data-pheno-pt-hint title="Patient phenotyping tube label">${esc(`-${ag} ${tsLabel}`)}</span></td>
               ${pr.patientIneligible ? `<td colspan="2" class="col-center"><span class="na-cell">Do Not Test</span></td>` : phenoCells(scope, "patient", "PT", c.patient, pr.patientEval, pr.requiresCc)}
@@ -1212,7 +1212,7 @@
             ${ctrlRow("posCtrl", "Positive Control", "POS", "pos", "pos", pr.posEval, p.posRowCls, p.posBadgeHtml)}
             ${ctrlRow("negCtrl", "Negative Control", "NEG", "neg", "neg", pr.negEval, p.negRowCls, p.negBadgeHtml)}
             <tr class="pheno-divider-row"><td colspan="4">Donor Units (Synced with IAT Crossmatch)</td></tr>${donorRows}
-          </tbody></table>
+          </tbody></table></div>
         </div>`;
       }).join("")}</div>`;
     },

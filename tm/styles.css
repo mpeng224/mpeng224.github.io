@@ -27,8 +27,8 @@ select {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2.5 4.5L6 8L9.5 4.5' stroke='%23475569' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   background-repeat: no-repeat; background-position: right 0.65rem center; background-size: 12px 12px; padding-right: 2.15rem; cursor: pointer;
 }
-.flex-row { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
-.flex-between { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; }
+.flex-row { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.flex-between { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; min-width: 0; max-width: 100%; }
 .stack-md { display: flex; flex-direction: column; gap: 0.85rem; }
 .stack-sm { display: flex; flex-direction: column; gap: 0.45rem; }
 .muted-note { font-size: 12px; color: var(--text-muted); }
@@ -62,6 +62,10 @@ select {
   :root { --header-height: 112px; }
   .app-header { display: flex; flex-wrap: wrap; justify-content: space-between; }
   .nav-tabs { order: 3; width: 100%; justify-content: center; }
+}
+@media (max-width: 520px) {
+  .nav-tabs { gap: 0.2rem; }
+  .nav-tab { padding: 0.42rem 0.48rem; font-size: 12px; flex: 1 1 auto; }
 }
 
 /* 2B. STICKY PATIENT DEMOGRAPHICS SUMMARY BAR */
@@ -99,7 +103,8 @@ select {
 .psb-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-light); }
 .psb-val { font-size: 12px; font-weight: 600; color: var(--text-main); }
 .psb-val.is-empty { color: #94a3b8; font-weight: 500; }
-.patient-summary-actions { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; flex-shrink: 0; }
+.patient-summary-actions { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; flex-shrink: 0; min-width: 0; max-width: 100%; }
+#patientSummaryElig { min-width: 0; max-width: 100%; }
 .patient-summary-edit-btn { padding: 0.26rem 0.62rem; font-size: 11.5px; border-color: var(--border-med); background: var(--bg-subtle); color: var(--primary); }
 .patient-summary-edit-btn:hover:not(:disabled) { background: var(--ink-blue-soft); border-color: #93c5fd; color: var(--primary-hover); }
 .patient-demographics-section { border-radius: var(--radius-sm); transition: opacity 0.2s ease, box-shadow 0.25s ease; }
@@ -161,8 +166,8 @@ select {
 .btn-demo:hover:not(:disabled) { background: #991b1b; }
 .btn-sm { padding: 0.32rem 0.65rem; font-size: 12px; }
 .badge {
-  display: inline-flex; align-items: center; gap: 0.25rem; padding: 0.18rem 0.55rem; border-radius: 999px; font-size: 11px; font-weight: 700;
-  letter-spacing: 0.02em; white-space: nowrap;
+  display: inline-block; vertical-align: middle; padding: 0.2rem 0.6rem; border-radius: 10px; font-size: 11px; font-weight: 700;
+  line-height: 1.35; letter-spacing: 0.02em; white-space: normal; max-width: 100%; overflow-wrap: break-word;
 }
 .badge-wrap { white-space: normal; border-radius: var(--radius-sm); }
 .badge-ok { background: var(--ok-bg); color: var(--ok-text); border: 1px solid var(--ok-border); }
@@ -191,20 +196,20 @@ html.has-persistent-summary-bar .main-container { padding-top: calc(var(--header
   padding: 0.7rem 1rem; background: var(--bg-subtle); border-bottom: 1px solid var(--border-light); display: flex; align-items: center;
   justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;
 }
-.card-title { font-weight: 700; font-size: 13.5px; color: var(--text-main); display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.card-title { font-weight: 700; font-size: 13.5px; color: var(--text-main); display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; min-width: 0; max-width: 100%; }
 .card-body { padding: 0.9rem 1rem; }
 .sub-toolbar {
   padding: 0.65rem 1rem; background: #ffffff; border-bottom: 1px solid var(--border-light); display: flex; align-items: center;
   justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;
 }
-.control-cluster { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.control-cluster { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; min-width: 0; max-width: 100%; }
 .control-cluster label { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; color: var(--text-muted); }
 .control-cluster select {
   padding: 0.42rem 2.15rem 0.42rem 0.65rem; border: 1px solid var(--border-med); border-radius: var(--radius-sm); background-color: #ffffff;
-  color: var(--text-main); font-weight: 600; font-size: 13px; max-width: 100%;
+  color: var(--text-main); font-weight: 600; font-size: 13px; max-width: 100%; min-width: 0;
 }
 .control-cluster select:focus { outline: none; border-color: var(--ink-blue); box-shadow: 0 0 0 2px rgba(29, 78, 216, 0.15); }
-.lot-select-wide { min-width: 240px; }
+.lot-select-wide { min-width: min(240px, 100%); }
 
 /* 5. FORM GRIDS */
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(165px, 100%), 1fr)); gap: 0.65rem 0.85rem; align-items: end; }
@@ -253,6 +258,7 @@ html.has-persistent-summary-bar .main-container { padding-top: calc(var(--header
 .validation-list.collapsed { display: none; }
 .val-item { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; padding: 0.28rem 0.5rem; border-radius: 4px; }
 .val-item-main { display: flex; align-items: baseline; gap: 0.5rem; flex: 1; min-width: 0; }
+.val-item-main > .badge { flex-shrink: 0; white-space: nowrap; }
 .val-item.ERROR { background: #fef2f2; color: #991b1b; }
 .val-item.WARNING { background: #fffbeb; color: #92400e; }
 .val-item.is-clickable { cursor: pointer; border: 1px solid transparent; transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease; }
@@ -369,10 +375,10 @@ table.antigram tr.row-bottom td { background: #f8fafc; font-weight: 800; color: 
   padding: 0.55rem 0.85rem; background: #eff6ff; border-bottom: 1px solid #bfdbfe; display: flex; align-items: center;
   justify-content: space-between; gap: 0.5rem; flex-wrap: wrap;
 }
-.results-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 0.85rem; }
+.results-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr)); gap: 0.85rem; }
 .result-box {
   border: 1px solid var(--border-light); border-radius: var(--radius-sm); padding: 0.8rem 0.95rem; background: var(--bg-subtle); display: flex;
-  flex-direction: column; gap: 0.5rem;
+  flex-direction: column; gap: 0.5rem; min-width: 0;
 }
 .result-box-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); }
 .ab-hero { display: flex; flex-direction: column; gap: 0.18rem; font-size: 19px; font-weight: 800; color: var(--primary); line-height: 1.25; }
@@ -390,17 +396,18 @@ table.antigram tr.row-bottom td { background: #f8fafc; font-weight: 800; color: 
 .pheno-add-select { padding: 0.28rem 2rem 0.28rem 0.55rem; border: 1px solid var(--border-med); border-radius: 4px; font-size: 12px; background-color: #ffffff; }
 .eligibility-bar {
   margin-top: 0.65rem; padding: 0.48rem 0.75rem; border-radius: var(--radius-sm); background: var(--bg-subtle);
-  border: 1px solid var(--border-light); display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;
+  border: 1px solid var(--border-light); display: flex; align-items: center; justify-content: space-between; gap: 0.55rem 0.75rem; flex-wrap: wrap;
   font-size: 12.5px;
 }
-.eligibility-check { display: inline-flex; align-items: center; gap: 0.45rem; font-weight: 600; cursor: pointer; color: var(--text-main); }
+.eligibility-check { display: inline-flex; align-items: center; gap: 0.45rem; font-weight: 600; cursor: pointer; color: var(--text-main); min-width: 0; max-width: 100%; }
+.eligibility-check input { flex-shrink: 0; }
 
 /* 8B. STEP 6: RED CELL PHENOTYPING WORKSHEET CARDS */
-.pheno-cards-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(430px, 1fr)); gap: 0.9rem; }
+.pheno-cards-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(430px, 100%), 1fr)); gap: 0.9rem; }
 @media (max-width: 520px) {
   .pheno-cards-grid { grid-template-columns: 1fr; }
 }
-.pheno-card { border: 1px solid var(--border-med); border-radius: var(--radius-sm); background: #ffffff; overflow: hidden; display: flex; flex-direction: column; }
+.pheno-card { border: 1px solid var(--border-med); border-radius: var(--radius-sm); background: #ffffff; overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
 .pheno-card.qc-failed { border-color: #fca5a5; box-shadow: 0 0 0 1px rgba(185, 28, 28, 0.15); }
 .pheno-card-header {
   padding: 0.55rem 0.8rem; background: #f1f5f9; border-bottom: 1px solid var(--border-light); display: flex; align-items: center;
@@ -476,6 +483,7 @@ table.xm-table tr.xm-row-invalid td { background: #fee2e2; }
   background-color: #ffffff; min-width: 105px;
 }
 .xm-pheno-pills { display: flex; align-items: center; gap: 0.3rem; flex-wrap: wrap; }
+.xm-pheno-pills .badge { white-space: nowrap; }
 .xm-compat-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 0.2rem; }
 
 /* 8D. TYPE & SCREEN: ABO/RH, WEAK D, SCREEN WORKSHEET & INHERITED SUMMARY */
@@ -542,10 +550,11 @@ table.screen-ws-table thead th.sw-phase-col { background: #0f4c81; color: #fffff
 table.screen-ws-table tr.row-positive td { background: var(--pos-yellow-soft); }
 table.screen-ws-table tr.row-invalid-cc td { background: #fee2e2; color: var(--err-text); }
 table.screen-ws-table tr.row-neg td { background: #f0fdf4; }
-.ts-inherit-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 0.8rem; }
+table.screen-ws-table .badge { white-space: nowrap; }
+.ts-inherit-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr)); gap: 0.8rem; }
 .ts-inherit-box {
   border: 1px solid var(--border-light); border-radius: var(--radius-sm); padding: 0.72rem 0.9rem; background: var(--bg-subtle);
-  display: flex; flex-direction: column; gap: 0.4rem;
+  display: flex; flex-direction: column; gap: 0.4rem; min-width: 0;
 }
 .ts-inherit-kv { font-size: 12px; color: var(--text-muted); line-height: 1.45; }
 .ts-inherit-kv strong { color: var(--text-main); }
@@ -658,7 +667,7 @@ table.antigram.sc-picker-table td.sc-homo-hit { color: var(--ink-blue); font-wei
   flex-wrap: wrap; box-shadow: var(--shadow-sm);
 }
 .settings-action-bar.is-dirty { border-color: #f59e0b; background: var(--warn-bg); }
-.marking-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 0.65rem; }
+.marking-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr)); gap: 0.65rem; }
 .settings-section-divider { border: none; border-top: 1px solid var(--border-light); margin: 0.85rem 0; }
 .rule-builder {
   border: 1px solid var(--border-med); border-radius: var(--radius-sm); background: #ffffff; padding: 0.75rem 0.85rem; display: flex;
@@ -693,10 +702,10 @@ table.antigram.sc-picker-table td.sc-homo-hit { color: var(--ink-blue); font-wei
   border-top: 1px dashed var(--border-light);
 }
 .rb-lowfreq-label { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 12.5px; font-weight: 600; cursor: pointer; }
-.category-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 0.8rem; }
+.category-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr)); gap: 0.8rem; }
 .category-card {
   border: 1px solid var(--border-light); border-radius: var(--radius-sm); background: var(--bg-subtle); padding: 0.75rem 0.85rem; display: flex;
-  flex-direction: column; gap: 0.5rem;
+  flex-direction: column; gap: 0.5rem; min-width: 0;
 }
 .category-card.is-modified { border-color: #93c5fd; background: #f8fbff; }
 .category-card select, .system-group-header select, .antigen-rule-row select {
