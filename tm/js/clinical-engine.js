@@ -226,7 +226,7 @@
           if (missingAbo.length > 0) {
             aboStatus = "incomplete";
             aboNote = `Missing ${missingAbo.join(", ")}`;
-            addIssue(issues, "ERROR", "ABO Grouping", `Incomplete ABO grouping — missing ${missingAbo.join(", ")}.`, aboTarget(missingAboKeys[0]));
+            addIssue(issues, "ERROR", "ABO Grouping", `Incomplete ABO grouping — missing ${missingAbo.join(", ")}.`, { ...aboTarget(missingAboKeys[0]), phases: missingAboKeys });
           } else {
             const fwdGroup =
               (sA === 0 && sB === 0 && (sAB === null || sAB === 0)) ? "O"
@@ -291,10 +291,11 @@
           directRhStatus = "invalid"; directRhNote = "Invalid reaction grade";
         } else if (sD === null || sCon === null) {
           directRhStatus = "incomplete";
-          if (sD === null) fieldErrors.antiD = true;
-          if (sCon === null) fieldErrors.control = true;
+          const missingRh = [];
+          if (sD === null) { fieldErrors.antiD = true; missingRh.push("antiD"); }
+          if (sCon === null) { fieldErrors.control = true; missingRh.push("control"); }
           directRhNote = sD === null ? "Missing Anti-D" : "Missing Diluent Control";
-          addIssue(issues, "ERROR", "Rh (D) Typing", "Both Anti-D and Diluent Control results are required for Rh (D) typing.", aboTarget(sD === null ? "antiD" : "control"));
+          addIssue(issues, "ERROR", "Rh (D) Typing", "Both Anti-D and Diluent Control results are required for Rh (D) typing.", { ...aboTarget(missingRh[0]), phases: missingRh });
         } else if (sCon !== 0) {
           directRhStatus = "invalid"; fieldErrors.control = true;
           directRhNote = "Diluent Control ≥ 1+ (Invalid)";
@@ -336,10 +337,11 @@
           weakDStatus = "invalid"; weakDNote = "Invalid reaction grade entered";
         } else if (sWdD === null || sWdCon === null) {
           weakDStatus = "incomplete";
-          if (sWdD === null) fieldErrors.weakDAntiD = true;
-          if (sWdCon === null) fieldErrors.weakDControl = true;
+          const missingWd = [];
+          if (sWdD === null) { fieldErrors.weakDAntiD = true; missingWd.push("antiD"); }
+          if (sWdCon === null) { fieldErrors.weakDControl = true; missingWd.push("control"); }
           weakDNote = sWdD === null ? "Missing Weak D Anti-D" : "Missing Weak D Diluent Control";
-          addIssue(issues, "ERROR", "Weak D Testing", "Enter both Weak D Anti-D and Diluent Control results.", wdTarget(sWdD === null ? "antiD" : "control"));
+          addIssue(issues, "ERROR", "Weak D Testing", "Enter both Weak D Anti-D and Diluent Control results.", { ...wdTarget(missingWd[0]), phases: missingWd });
         } else if (sWdCon !== 0) {
           weakDStatus = "invalid"; fieldErrors.weakDControl = true;
           weakDNote = "Control ≥ 1+ — Invalid (additional investigation required)";
@@ -523,7 +525,7 @@
       const hasAnyResult = (!patientIneligible && rowHasEntry(card.patient)) || rowHasEntry(card.posCtrl) || rowHasEntry(card.negCtrl)
         || Object.entries(card.donors || {}).some(([uid, d]) => activeDonorIds.has(uid) && rowHasEntry(d));
       const hasAnyMeta = [card.manufacturer, card.lotNumber, card.posCtrl?.lotNumber, card.posCtrl?.cellId, card.negCtrl?.lotNumber, card.negCtrl?.cellId].some(v => String(v || "").trim());
-      const requiresDoc = hasAnyResult || hasAnyMeta || isSuspected || isCroCandidate || activeDonorIds.size > 0;
+      const requiresDoc = hasAnyResult || hasAnyMeta;
       const pScope = `pheno:${ag}`;
 
       if (requiresDoc) {
@@ -663,12 +665,14 @@
               { ...xmTargetBase, phase: "I.S." });
           }
         }
-        if (!unit.unitNumber.trim()) addIssue(issues, "WARNING", loc, "Full donor unit number is not entered.", { tab: "crossmatch", focusKey: `xm:${unit.id}:unitNumber` });
+        const hasAnyUnitPheno = Object.values(phenoResults || {}).some(pr => pr?.donorResults?.[unit.id]?.hasEntry);
+        const unitTouched = hasXmEntry || Boolean(unit.unitNumber.trim()) || hasAnyUnitPheno;
+        if (unitTouched && !unit.unitNumber.trim()) addIssue(issues, "WARNING", loc, "Full donor unit number is not entered.", { tab: "crossmatch", focusKey: `xm:${unit.id}:unitNumber` });
         const aboCheck = CE.evaluateAboRhCompatibility(effectivePatientAboRh, unit.aboRh);
         const xmAboTarget = { tab: "crossmatch", selector: `select[data-xm-unit="${unit.id}"][data-xm-field="aboRh"]` };
         if (aboCheck.status === "abo_incompatible") addIssue(issues, "ERROR", loc, aboCheck.message, xmAboTarget);
         else if (aboCheck.status === "compatible_non_identical") addIssue(issues, "WARNING", loc, `${aboCheck.message} (SOP recommends identical ABO/Rh).`, xmAboTarget);
-        else if (!String(unit.aboRh || "").trim()) addIssue(issues, "WARNING", loc, "Donor ABO/Rh is not selected.", xmAboTarget);
+        else if (unitTouched && !String(unit.aboRh || "").trim()) addIssue(issues, "WARNING", loc, "Donor ABO/Rh is not selected.", xmAboTarget);
 
         const xmInvalid = CE.isRowInvalid(reactions), xmPos = CE.isCellValidPositive(reactions), xmNeg = CE.isCellValidNegative(reactions);
         const reqPhenos = requiredAntigens.map(ag => {
@@ -806,15 +810,17 @@
           if (sSalImm === "invalid" || sSal5 === "invalid") salStatus = "invalid";
         } else if (sPolyImm === null || sSalImm === null) {
           polyStatus = "incomplete";
-          if (sPolyImm === null) fieldErrors.polyImm = true;
-          if (sSalImm === null) { fieldErrors.salImm = true; salStatus = "incomplete"; }
+          const missingImmTargets = [];
+          if (sPolyImm === null) { fieldErrors.polyImm = true; missingImmTargets.push(datTarget("poly", "imm")); }
+          if (sSalImm === null) { fieldErrors.salImm = true; salStatus = "incomplete"; missingImmTargets.push(datTarget("saline", "imm")); }
           polyNote = sPolyImm === null ? "Missing Polyspecific Immediate" : "Missing Saline Control Immediate";
           addIssue(issues, "ERROR", "DAT (Immediate)", "Both Polyspecific AHG and Saline Control Immediate results are required.",
-            datTarget(sPolyImm === null ? "poly" : "saline", "imm"));
+            { ...missingImmTargets[0], extraTargets: missingImmTargets.slice(1) });
         } else if (isPos(sSalImm)) {
           salinePositive = true; salStatus = "positive"; polyStatus = "saline_positive";
+          fieldErrors.salImm = true;
           polyNote = "Saline Control positive at Immediate — Unable to report";
-          addIssue(issues, "WARNING", "DAT (Saline Control)",
+          addIssue(issues, "ERROR", "DAT (Saline Control)",
             "Saline Control reacted positive at Immediate — confirm reagents and sample were added to the correct tubes. Repeat if error suspected; otherwise report DAT as 'Unable to report'. No additional testing required.",
             datTarget("saline", "imm"));
           if (sPolyCc !== null && CE.isPositiveReaction(poly.cc)) {
@@ -840,7 +846,7 @@
             polyNote = "Incubate both Poly & Saline Control 5 min at RT";
             addIssue(issues, "ERROR", "DAT (5-Minute RT)",
               "Polyspecific AHG and Saline Control are negative (0) at Immediate — incubate BOTH tubes for 5 minutes at RT, re-read macroscopically & microscopically, and record in the Five Minutes column.",
-              datTarget("poly", "fiveMin"));
+              { ...datTarget("poly", "fiveMin"), extraTargets: [datTarget("saline", "fiveMin")] });
           } else if (sPoly5 === null || sSal5 === null) {
             polyStatus = "incomplete";
             if (sPoly5 === null) fieldErrors.polyFiveMin = true;
@@ -851,8 +857,9 @@
               datTarget(sPoly5 === null ? "poly" : "saline", "fiveMin"));
           } else if (isPos(sSal5)) {
             salinePositive = true; salStatus = "positive"; polyStatus = "saline_positive";
+            fieldErrors.salFiveMin = true;
             polyNote = "Saline Control positive at 5 minutes — Unable to report";
-            addIssue(issues, "WARNING", "DAT (Saline Control)",
+            addIssue(issues, "ERROR", "DAT (Saline Control)",
               "Saline Control reacted positive at 5 minutes — confirm no procedural error (repeat if suspected); if no error suspected, report DAT as 'Unable to report'. No additional testing required.",
               datTarget("saline", "fiveMin"));
             if (sPolyCc !== null && CE.isPositiveReaction(poly.cc)) {
@@ -1066,7 +1073,7 @@
       const missing = CE.getMissingRequiredPhases(reactions);
       if (missing.length > 0) {
         addIssue(issues, "ERROR", location, missing.length === 1 ? `${missing[0]} phase is required.` : `${missing.join(" and ")} phases are required.`,
-          targetBase ? { ...targetBase, phase: missing[0] } : null);
+          targetBase ? { ...targetBase, phase: missing[0], phases: missing } : null);
       }
       const ccStatus = CE.getCheckCellStatus(reactions);
       const ccPhase = phases.find(p => Config.NON_REACTION_PHASES.has(p.toLowerCase()));
@@ -1345,23 +1352,47 @@
     runInvestigation(caseState, library, settings) {
       const issues = [], pt = caseState.patient;
       const isDonorSpec = pt.specimenType === "donor";
-      const docChecks = [
-        [!isDonorSpec && !pt.name.trim(), "Patient name is not entered.", "ptName"],
-        [!isDonorSpec && !pt.mrn.trim(), "Patient MRN is not entered.", "ptMrn"],
-        [!pt.tsNumber.trim(), isDonorSpec ? "Donor Unit # is not entered." : "TS# is not entered.", "ptTs"],
-        [!isDonorSpec && pt.tsNumber.trim() && !/^\d+$/.test(pt.tsNumber.trim()), "TS# should be a number only (e.g., 156).", "ptTs"],
-        [!pt.collectionDate, "Specimen collection date is not entered.", "ptCollDate"],
-        [!pt.testingDate, "Testing date is not entered.", "ptTestDate"],
-        [pt.collectionDate && pt.testingDate && pt.collectionDate > pt.testingDate, `Specimen collection date (${pt.collectionDate}) is later than testing date (${pt.testingDate}).`, "ptTestDate"],
-        [!pt.techInitials.trim(), "Tech initials are not entered.", "ptTech"],
+      const demoFieldErrors = {};
+
+      // Demographic format & chronological integrity errors (always validated immediately)
+      if (!isDonorSpec && pt.tsNumber.trim() && !/^\d+$/.test(pt.tsNumber.trim())) {
+        const msg = "TS# must contain digits only (e.g., 156).";
+        demoFieldErrors.ptTs = msg;
+        addIssue(issues, "ERROR", "Documentation", msg, { tab: "type-screen", id: "ptTs" });
+      }
+      if (pt.collectionDate && pt.testingDate && pt.collectionDate > pt.testingDate) {
+        const msg = `Specimen collection date (${pt.collectionDate}) is later than testing date (${pt.testingDate}).`;
+        demoFieldErrors.ptTestDate = msg;
+        addIssue(issues, "ERROR", "Documentation", msg, { tab: "type-screen", id: "ptTestDate" });
+      }
+
+      // Track documentation completeness separately from clinical/data-integrity warnings
+      const missingDocFields = [
+        ...(!isDonorSpec && !pt.name.trim() ? [{ fieldId: "ptName", label: "Patient Name", message: "Patient name is not entered." }] : []),
+        ...(!isDonorSpec && !pt.mrn.trim() ? [{ fieldId: "ptMrn", label: "MRN", message: "Patient MRN is not entered." }] : []),
+        ...(!pt.tsNumber.trim() ? [{ fieldId: "ptTs", label: isDonorSpec ? "Donor Unit #" : "TS#", message: isDonorSpec ? "Donor Unit # is not entered." : "TS# is not entered." }] : []),
+        ...(!pt.collectionDate ? [{ fieldId: "ptCollDate", label: "Collection Date", message: "Specimen collection date is not entered." }] : []),
+        ...(!pt.testingDate ? [{ fieldId: "ptTestDate", label: "Testing Date", message: "Testing date is not entered." }] : []),
+        ...(!pt.techInitials.trim() ? [{ fieldId: "ptTech", label: "Tech Initials", message: "Tech initials are not entered." }] : []),
       ];
-      docChecks.forEach(([cond, msg, fieldId]) => { if (cond) addIssue(issues, "WARNING", "Documentation", msg, { tab: "type-screen", id: fieldId }); });
+      const totalDocFields = isDonorSpec ? 4 : 6;
+      const documentation = {
+        total: totalDocFields,
+        completed: totalDocFields - missingDocFields.length,
+        missing: missingDocFields,
+      };
+      const hasAnyDemoInput = Boolean(
+        [pt.name, pt.mrn, pt.dob, pt.tsNumber, pt.collectionDate, pt.testingDate, pt.techInitials].some(v => String(v || "").trim()) ||
+        pt.transfusedLast3Mo || (pt.specimenType && pt.specimenType !== "adult")
+      );
 
       const aboRhResult = CE.evaluateAboRhTyping(caseState, issues);
 
-      const checkLotConcExp = (conc, reqConc, expDate, concLoc, concMsg, expLoc, target = null) => {
+      const checkLotConcExp = (conc, reqConc, expDate, concLoc, concMsg, expLoc, target = null, checkExpiry = true) => {
         if (conc !== reqConc) addIssue(issues, "ERROR", concLoc, concMsg, target);
-        if (Utils.isExpiredDate(expDate)) addIssue(issues, "WARNING", expLoc, `Reagent lot expired on ${expDate}.`, target);
+        if (checkExpiry && Utils.isExpiredDate(expDate)) {
+          addIssue(issues, "ERROR", expLoc, `Reagent lot expired on ${expDate}. Expired reagents must not be used for routine clinical testing.`, target);
+        }
       };
       const mapReactions = (cells, phases, getStored) => cells.map(c => {
         const stored = getStored(c) || {};
@@ -1371,12 +1402,14 @@
       const screenPhases = Config.METHOD_PHASES[caseState.screenMethod] || ["GEL"];
       const screenReqConc = Utils.getRequiredConcentration(caseState.screenMethod);
       const screenLot = library.find(l => l.id === caseState.screenLotId) || null;
+      const hasAnyScreenRaw = Object.values(caseState.screenReactions || {}).some(CE.hasAnyRowEntry);
       let screenCells = [], screenStatus = "awaiting";
       if (caseState.missingLotNotices?.screen) addIssue(issues, "ERROR", "Screen Lot Missing", caseState.missingLotNotices.screen, { tab: "type-screen", id: "screenLotSelect" });
       if (screenLot) {
         checkLotConcExp(screenLot.concentration, screenReqConc, screenLot.expDate, "Screen Concentration",
           `Screen method ${caseState.screenMethod} requires ${screenReqConc} cells, but lot ${screenLot.lotNumber} is ${screenLot.concentration}.`,
-          `Screen Lot ${screenLot.lotNumber}`, { tab: "type-screen", id: "screenLotSelect" });
+          `Screen Lot ${screenLot.lotNumber}`, { tab: "type-screen", id: "screenLotSelect" },
+          hasAnyScreenRaw || Boolean(caseState.screenLotUserSelected));
         screenCells = mapReactions(screenLot.cells, screenPhases, c => caseState.screenReactions[c.cellId]);
         CE.validateAntigramData(screenCells, screenLot.antigens, `Antibody Screen (${screenLot.lotNumber})`, screenPhases, false, issues,
           { tab: "type-screen", scope: "screen", containerId: "screenWorksheetContainer" });
@@ -1405,9 +1438,29 @@
       } else CE.validateRowCompletenessAndCheckCells(acReactions, panelPhases, "Autocontrol", issues, acTargetBase);
       if (caseState.missingLotNotices?.panel) addIssue(issues, "ERROR", "Panel Lot Missing", caseState.missingLotNotices.panel, { tab: "investigation", id: "panelLotSelect" });
 
+      const buildTestingSummary = (xmRes, datRes, scCount, phenoKeys) => {
+        const testedSections = [];
+        if (aboRhResult.hasAnyEntry) testedSections.push("ABO/Rh");
+        if (hasAnyScreenRaw) testedSections.push("Antibody Screen");
+        if (hasAnyPanelRaw) testedSections.push("Antibody Panel");
+        if (scCount > 0) testedSections.push("Selected Cells");
+        if (phenoKeys.length > 0) testedSections.push("Phenotyping");
+        if ((xmRes?.unitResults?.length || 0) > 0 || Boolean(xmRes?.historyOfIrregularAb)) testedSections.push("Crossmatch");
+        if (datRes?.hasAnyEntry) testedSections.push("DAT");
+        const hasAnyTestingEntry = testedSections.length > 0;
+        const errCnt = issues.filter(i => i.severity === "ERROR").length;
+        const warnCnt = issues.filter(i => i.severity === "WARNING").length;
+        const validationState = errCnt > 0 ? "errors" : warnCnt > 0 ? "warnings" : hasAnyTestingEntry ? "passed" : hasAnyDemoInput ? "no_tests" : "awaiting";
+        return { testedSections, hasAnyTestingEntry, validationState };
+      };
+
       const emptyFollowup = () => ({ newlyRuledOut: {}, partialContributed: {}, duplicateExclusionDonors: {}, ro3Additions: {}, contradictions: [], unexplainedPos: [], markings: {} });
       if (!panelLot) {
         if (investigationIndicated) addIssue(issues, "WARNING", "Antibody Panel", `No ${panelReqConc} Panel lot selected for ${caseState.panelMethod}.`, { tab: "investigation", id: "panelLotSelect" });
+        const crossmatchResult = CE.evaluateCrossmatch(caseState, [], {}, issues, aboRhResult.effectiveAboRh, screenStatus);
+        const datResult = CE.evaluateDat(caseState, issues);
+        const phenoDisplayAntigens = Object.keys(caseState.phenotyping || {});
+        const testSummary = buildTestingSummary(crossmatchResult, datResult, (caseState.selectedCells || []).length, phenoDisplayAntigens);
         return {
           aboRhResult, investigationIndicated,
           screenLot, screenPhases, screenCells, screenStatus, screenFollowup: emptyFollowup(),
@@ -1415,14 +1468,13 @@
           initialCells: [], states: {}, initialStates: {}, initialMarkings: {}, followupTracking: {},
           suspected: [], matchingCombos: [], activeComboIndex: 0, initialCros: [], remainingCros: [], phenoExcludedCros: [],
           lowFreq: [], unexplainedPos: [], contradictions: [], ro3: {}, selectedCellResults: [],
-          phenoDisplayAntigens: Object.keys(caseState.phenotyping || {}), phenoResults: {},
-          crossmatchResult: CE.evaluateCrossmatch(caseState, [], {}, issues, aboRhResult.effectiveAboRh, screenStatus),
-          datResult: CE.evaluateDat(caseState, issues),
-          hasAnyTested: false, issues,
+          phenoDisplayAntigens, phenoResults: {},
+          crossmatchResult, datResult,
+          hasAnyTested: false, documentation, demoFieldErrors, hasAnyDemoInput, ...testSummary, issues,
         };
       }
 
-      if (investigationIndicated || hasAnyPanelRaw) {
+      if (investigationIndicated || hasAnyPanelRaw || Boolean(caseState.panelLotUserSelected)) {
         checkLotConcExp(panelLot.concentration, panelReqConc, panelLot.expDate, "Panel Concentration",
           `Panel method ${caseState.panelMethod} requires ${panelReqConc} cells, but lot ${panelLot.lotNumber} is ${panelLot.concentration}.`,
           `Panel Lot ${panelLot.lotNumber}`, { tab: "investigation", id: "panelLotSelect" });
@@ -1508,7 +1560,7 @@
           ? { tab: "type-screen", scope: "screen", rowType: "cell", cellId: cid, fallbackId: "screenWorksheetContainer" }
           : con.scId ? { tab: "investigation", scope: con.scId, rowType: "cell", cellId: cid, fallbackSelector: `[data-sc-id="${con.scId}"]` }
           : { tab: "investigation", id: "resultsSummaryGrid" };
-        addIssue(issues, "WARNING", `Clinical Discrepancy (${con.cellLabel})`,
+        addIssue(issues, "ERROR", `Clinical Discrepancy (${con.cellLabel})`,
           `Follow-up cell ${con.cellLabel} is ${con.antigen}+ (${con.zygosity}) but reacted negative, contradicting suspected Anti-${con.antigen} (evaluate dosage or alternate antibody specificity).`, conTarget);
       });
 
@@ -1534,13 +1586,15 @@
       const remainingCros = hasAnyTested ? circled.filter(ag => !states[ag].excluded && !suspectedSet.has(ag)) : [];
       const crossmatchResult = CE.evaluateCrossmatch(caseState, [...suspected, ...remainingCros], phenoResults, issues, aboRhResult.effectiveAboRh, screenStatus);
       const datResult = CE.evaluateDat(caseState, issues);
+      const testSummary = buildTestingSummary(crossmatchResult, datResult, selectedCellResults.length, phenoDisplayAntigens);
 
       return {
         aboRhResult, investigationIndicated,
         screenLot, screenPhases, screenCells, screenStatus, screenFollowup, panelLot, panelPhases, acReactions, antigens,
         initialCells, states, initialStates, initialMarkings, followupTracking, suspected, matchingCombos, activeComboIndex,
         initialCros, remainingCros, phenoExcludedCros, lowFreq, unexplainedPos, contradictions, ro3, selectedCellResults,
-        phenoDisplayAntigens, phenoResults, crossmatchResult, datResult, hasAnyTested, issues,
+        phenoDisplayAntigens, phenoResults, crossmatchResult, datResult,
+        hasAnyTested, documentation, demoFieldErrors, hasAnyDemoInput, ...testSummary, issues,
       };
     },
   };

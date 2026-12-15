@@ -26,6 +26,7 @@
       summaryBarVisible: false, stickyValidationVisible: false,
       showTsScreenAntigram: false, showNegInvScreenAntigram: false,
       renderedValidationIssues: [],
+      caseExported: false,
     },
     settingsUi: {
       draft: null, dirty: false,
@@ -40,12 +41,15 @@
   Store.settingsUi.draft = Utils.deepClone(Store.settings);
 
   function createFreshCaseState() {
-    const findDef = type => Store.library.find(l => l.type === type && l.concentration === "0.8%")?.id || "";
+    const findDef = type => (
+      Store.library.find(l => l.type === type && l.concentration === "0.8%" && !Utils.isExpiredDate(l.expDate)) ||
+      Store.library.find(l => l.type === type && l.concentration === "0.8%")
+    )?.id || "";
     return {
-      patient: { name: "", mrn: "", tsNumber: "", specimenType: "adult", aboRh: "", collectionDate: "", testingDate: "", techInitials: "", transfusedLast3Mo: false },
+      patient: { name: "", mrn: "", dob: "", tsNumber: "", specimenType: "adult", aboRh: "", collectionDate: "", testingDate: "", techInitials: "", transfusedLast3Mo: false },
       aboRhTyping: makeEmptyAboRhTyping(),
-      screenMethod: "GEL IAT", screenLotId: findDef("Screen"), screenReactions: {},
-      panelMethod: "GEL IAT", panelLotId: findDef("Panel"), panelReactions: {}, panelAutocontrol: { GEL: "" },
+      screenMethod: "GEL IAT", screenLotId: findDef("Screen"), screenLotUserSelected: false, screenReactions: {},
+      panelMethod: "GEL IAT", panelLotId: findDef("Panel"), panelLotUserSelected: false, panelReactions: {}, panelAutocontrol: { GEL: "" },
       selectedCells: [], phenotyping: {}, phenoDismissed: [], donorUnits: [],
       crossmatch: { method: "LISS", historyOfIrregularAb: false },
       dat: makeEmptyDat(),
@@ -59,14 +63,86 @@
   });
 
   const Actions = {
-    invalidateInvestigationCache() { Store.lastInvestigationResult = null; },
+    invalidateInvestigationCache() { Store.lastInvestigationResult = null; Store.ui.caseExported = false; },
     getLastInvestigationResult() {
       return (Store.lastInvestigationResult ||= CE.runInvestigation(Store.caseState, Store.library, Store.settings));
+    },
+    hasScreenReactions() {
+      return Object.values(Store.caseState.screenReactions || {}).some(CE.hasAnyRowEntry);
+    },
+    hasPanelReactions() {
+      return Object.values(Store.caseState.panelReactions || {}).some(CE.hasAnyRowEntry) || CE.hasAnyRowEntry(Store.caseState.panelAutocontrol);
+    },
+    hasCrossmatchReactions() {
+      return (Store.caseState.donorUnits || []).some(u => CE.hasAnyRowEntry(u.reactions));
+    },
+    hasWeakDReactions() {
+      const wd = Store.caseState.aboRhTyping?.weakD;
+      return Boolean(wd && [wd.antiD, wd.control, wd.antiDCc, wd.controlCc].some(v => !Config.NOT_TESTED_GRADES.has(lowTrim(v))));
+    },
+    hasDatDiffReactions() {
+      const d = Store.caseState.dat;
+      return Boolean(d && [d.igg?.imm, d.igg?.cc, d.c3?.imm, d.c3?.fiveMin, d.c3?.cc].some(v => !Config.NOT_TESTED_GRADES.has(lowTrim(v))));
+    },
+    hasSelectedBlockReactions(scId) {
+      const blk = (Store.caseState.selectedCells || []).find(s => s.id === scId);
+      return Boolean(blk?.cells?.some(c => CE.hasAnyRowEntry(c.reactions)));
+    },
+    getDonorUnitDataSummary(unitId) {
+      const unit = (Store.caseState.donorUnits || []).find(u => u.id === unitId);
+      if (!unit) return { exists: false, hasXm: false, hasPheno: false, hasMeta: false, hasAnyData: false, phenoAntigens: [] };
+      const hasXm = CE.hasAnyRowEntry(unit.reactions);
+      const phenoAntigens = [];
+      Object.entries(Store.caseState.phenotyping || {}).forEach(([ag, card]) => {
+        const dRow = card?.donors?.[unitId];
+        if (!dRow) return;
+        const reqCc = card.method === "IAT";
+        if (CE.hasAnyRowEntry(reqCc ? { r: dRow.result, c: dRow.cc } : { r: dRow.result })) phenoAntigens.push(ag);
+      });
+      const hasPheno = phenoAntigens.length > 0;
+      const hasMeta = Boolean(String(unit.unitNumber || "").trim());
+      return { exists: true, unit, hasXm, hasPheno, hasMeta, hasAnyData: hasXm || hasPheno || hasMeta, phenoAntigens };
+    },
+    willMethodChangeDropReactions(role, nextMethod) {
+      const isPanel = role === "panel";
+      const lKey = `${role}LotId`, rKey = `${role}Reactions`;
+      const reqConc = Utils.getRequiredConcentration(nextMethod);
+      const nextPhases = Config.METHOD_PHASES[nextMethod] || ["GEL"];
+      const activeLot = Store.library.find(l => l.id === Store.caseState[lKey]);
+      const hasRxns = isPanel ? Actions.hasPanelReactions() : Actions.hasScreenReactions();
+      if (!hasRxns) return { willDrop: false, scope: "none", droppedPhases: [] };
+      if (!activeLot || activeLot.concentration !== reqConc) {
+        return { willDrop: true, scope: "all", droppedPhases: [] };
+      }
+      const nextSet = new Set(nextPhases);
+      const dropped = new Set();
+      Object.values(Store.caseState[rKey] || {}).forEach(row => {
+        Object.entries(row || {}).forEach(([p, g]) => {
+          if (!nextSet.has(p) && !Config.NOT_TESTED_GRADES.has(lowTrim(g))) dropped.add(p);
+        });
+      });
+      if (isPanel) {
+        Object.entries(Store.caseState.panelAutocontrol || {}).forEach(([p, g]) => {
+          if (!nextSet.has(p) && !Config.NOT_TESTED_GRADES.has(lowTrim(g))) dropped.add(p);
+        });
+      }
+      return dropped.size > 0 ? { willDrop: true, scope: "phases", droppedPhases: [...dropped] } : { willDrop: false, scope: "none", droppedPhases: [] };
+    },
+    willXmMethodChangeDropReactions(nextMethod) {
+      if (!Config.XM_METHODS[nextMethod]) return { willDrop: false, droppedPhases: [] };
+      const nextSet = new Set(Config.XM_METHODS[nextMethod].phases);
+      const dropped = new Set();
+      (Store.caseState.donorUnits || []).forEach(u => {
+        Object.entries(u.reactions || {}).forEach(([p, g]) => {
+          if (!nextSet.has(p) && !Config.NOT_TESTED_GRADES.has(lowTrim(g))) dropped.add(p);
+        });
+      });
+      return dropped.size > 0 ? { willDrop: true, droppedPhases: [...dropped] } : { willDrop: false, droppedPhases: [] };
     },
     hasUnsavedCaseData() {
       const cs = Store.caseState, p = cs.patient;
       return Boolean(
-        p.name.trim() || p.mrn.trim() || p.tsNumber.trim() || p.aboRh || (p.specimenType && p.specimenType !== "adult") ||
+        p.name.trim() || p.mrn.trim() || (p.dob && p.dob.trim()) || p.tsNumber.trim() || p.aboRh || (p.specimenType && p.specimenType !== "adult") ||
         p.collectionDate || p.testingDate || p.techInitials.trim() || p.transfusedLast3Mo ||
         CE.hasAnyAboRhEntry(cs.aboRhTyping) ||
         Object.values(cs.screenReactions).some(CE.hasAnyRowEntry) || Object.values(cs.panelReactions).some(CE.hasAnyRowEntry) ||
@@ -156,19 +232,21 @@
       Actions.invalidateInvestigationCache();
       return { lot, chosenPos, chosenNeg, hetPos };
     },
-    hasAnyPhenotypeData() {
+    hasPhenotypeCardData(ag) {
+      const card = Store.caseState.phenotyping?.[ag];
+      if (!card) return false;
       const ptTransfused = Boolean(Store.caseState.patient?.transfusedLast3Mo);
       const activeDonorIds = new Set((Store.caseState.donorUnits || []).map(u => u.id));
-      return Object.values(Store.caseState.phenotyping || {}).some(card => {
-        if (!card) return false;
-        const reqCc = card.method === "IAT", inelig = ptTransfused || Boolean(card.previouslyTyped);
-        const rowHas = r => CE.hasAnyRowEntry(reqCc ? { r: r?.result, c: r?.cc } : { r: r?.result });
-        return Boolean(
-          [card.manufacturer, card.lotNumber, card.posCtrl?.lotNumber, card.posCtrl?.cellId, card.negCtrl?.lotNumber, card.negCtrl?.cellId].some(v => String(v || "").trim()) ||
-          card.previouslyTyped || (!inelig && rowHas(card.patient)) || rowHas(card.posCtrl) || rowHas(card.negCtrl) ||
-          Object.entries(card.donors || {}).some(([uid, d]) => activeDonorIds.has(uid) && rowHas(d))
-        );
-      });
+      const reqCc = card.method === "IAT", inelig = ptTransfused || Boolean(card.previouslyTyped);
+      const rowHas = r => CE.hasAnyRowEntry(reqCc ? { r: r?.result, c: r?.cc } : { r: r?.result });
+      return Boolean(
+        [card.manufacturer, card.lotNumber, card.posCtrl?.lotNumber, card.posCtrl?.cellId, card.negCtrl?.lotNumber, card.negCtrl?.cellId].some(v => String(v || "").trim()) ||
+        card.previouslyTyped || (!inelig && rowHas(card.patient)) || rowHas(card.posCtrl) || rowHas(card.negCtrl) ||
+        Object.entries(card.donors || {}).some(([uid, d]) => activeDonorIds.has(uid) && rowHas(d))
+      );
+    },
+    hasAnyPhenotypeData() {
+      return Object.keys(Store.caseState.phenotyping || {}).some(ag => Actions.hasPhenotypeCardData(ag));
     },
     removePhenotypeCard(ag, suspectedList = []) {
       if (Store.caseState.phenotyping && ag in Store.caseState.phenotyping) delete Store.caseState.phenotyping[ag];
@@ -257,7 +335,10 @@
       Store.caseState[mKey] = nextMethod;
       delete Store.caseState.missingLotNotices[role];
       if (!activeLot || activeLot.concentration !== reqConc) {
-        Store.caseState[lKey] = Store.library.find(l => l.type === type && l.concentration === reqConc)?.id || "";
+        const nextLot = Store.library.find(l => l.type === type && l.concentration === reqConc && !Utils.isExpiredDate(l.expDate))
+          || Store.library.find(l => l.type === type && l.concentration === reqConc);
+        Store.caseState[lKey] = nextLot?.id || "";
+        Store.caseState[`${role}LotUserSelected`] = false;
         Store.caseState[rKey] = {};
         if (isPanel) Object.assign(Store.caseState, { panelAutocontrol: {}, phenoDismissed: [], selectedCombo: null, selectedComboIndex: 0 });
         Store.ui.activeReactionTarget = null;
@@ -271,13 +352,13 @@
     setScreenMethod: (m) => Actions.setMethodFor("screen", m),
     setPanelMethod: (m) => Actions.setMethodFor("panel", m),
     setScreenLot(lotId) {
-      Object.assign(Store.caseState, { screenLotId: lotId, screenReactions: {} });
+      Object.assign(Store.caseState, { screenLotId: lotId, screenLotUserSelected: Boolean(lotId), screenReactions: {} });
       delete Store.caseState.missingLotNotices.screen;
       Store.ui.activeReactionTarget = null;
       Actions.invalidateInvestigationCache();
     },
     setPanelLot(lotId) {
-      Object.assign(Store.caseState, { panelLotId: lotId, panelReactions: {}, phenoDismissed: [], selectedCombo: null, selectedComboIndex: 0 });
+      Object.assign(Store.caseState, { panelLotId: lotId, panelLotUserSelected: Boolean(lotId), panelReactions: {}, phenoDismissed: [], selectedCombo: null, selectedComboIndex: 0 });
       delete Store.caseState.missingLotNotices.panel;
       Store.ui.activeReactionTarget = null;
       Actions.invalidateInvestigationCache();
@@ -430,7 +511,7 @@
       }] : [];
       const d1 = "du_demo_1", d2 = "du_demo_2";
       Store.caseState = {
-        patient: { name: "Doe, John", mrn: "354987", tsNumber: "156", specimenType: "adult", aboRh: "O Pos", collectionDate: "2026-12-13", testingDate: "2026-12-13", techInitials: "CC", transfusedLast3Mo: false },
+        patient: { name: "Doe, John", mrn: "354987", dob: "1978-04-12", tsNumber: "156", specimenType: "adult", aboRh: "O Pos", collectionDate: "2026-12-13", testingDate: "2026-12-13", techInitials: "CC", transfusedLast3Mo: false },
         aboRhTyping: {
           forward: { antiA: "0", antiB: "0", antiAB: "0" },
           reverse: { a1Cells: "3+", bCells: "3+" },
@@ -439,9 +520,11 @@
         },
         screenMethod: "GEL IAT",
         screenLotId: screenLot.id,
+        screenLotUserSelected: false,
         screenReactions: Object.fromEntries(screenLot.cells.map(c => [c.cellId, { GEL: CE.normalizeAntigenVal(c.antigens?.K) === "+" ? "2" : "0" }])),
         panelMethod: "GEL IAT",
         panelLotId: panelLot.id,
+        panelLotUserSelected: false,
         panelReactions: Object.fromEntries(panelLot.cells.map(c => [c.cellId, { GEL: CE.normalizeAntigenVal(c.antigens?.K) === "+" ? "2" : "0" }])),
         panelAutocontrol: { GEL: "0" }, selectedCells: demoSelectedBlocks,
         phenotyping: {
@@ -646,15 +729,15 @@
 
       Store.caseState = {
         patient: {
-          name: String(cs.patient.name ?? ""), mrn: String(cs.patient.mrn ?? ""), tsNumber: String(cs.patient.tsNumber ?? ""),
+          name: String(cs.patient.name ?? ""), mrn: String(cs.patient.mrn ?? ""), dob: String(cs.patient.dob ?? ""), tsNumber: String(cs.patient.tsNumber ?? ""),
           specimenType: hasOwn(Config.SPECIMEN_TYPES, cs.patient.specimenType) ? cs.patient.specimenType : "adult",
           aboRh: Config.ABO_RH_OPTIONS.includes(cs.patient.aboRh) ? cs.patient.aboRh : "",
           collectionDate: String(cs.patient.collectionDate ?? ""), testingDate: String(cs.patient.testingDate ?? ""),
           techInitials: String(cs.patient.techInitials ?? ""), transfusedLast3Mo: Boolean(cs.patient.transfusedLast3Mo),
         },
         aboRhTyping: importedTyping,
-        screenMethod, screenLotId: resolvedScreenLotId, screenReactions: screenRxns,
-        panelMethod, panelLotId: resolvedPanelLotId, panelReactions: panelRxns, panelAutocontrol: panelAc,
+        screenMethod, screenLotId: resolvedScreenLotId, screenLotUserSelected: Boolean(cs.screenLotUserSelected), screenReactions: screenRxns,
+        panelMethod, panelLotId: resolvedPanelLotId, panelLotUserSelected: Boolean(cs.panelLotUserSelected), panelReactions: panelRxns, panelAutocontrol: panelAc,
         selectedCells: importedSelectedCells, phenotyping: importedPheno,
         phenoDismissed: Array.isArray(cs.phenoDismissed) ? cs.phenoDismissed.filter(Utils.isSafeObjectKey) : [],
         donorUnits: importedDonors,

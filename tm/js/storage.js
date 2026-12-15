@@ -286,7 +286,7 @@
       });
       rows.push(
         [Config.APP_TITLE, `v${Config.APP_VERSION}`],
-        ["Patient", pt.name, "MRN", pt.mrn, pt.specimenType === "donor" ? "Donor #" : "TS#", pt.tsNumber, "Specimen Type", Config.SPECIMEN_TYPES[abo.specimenType] || "Adult Patient", "ABO/Rh", abo.overallLabel],
+        ["Patient", pt.name, "MRN", pt.mrn, "DOB", pt.dob || "", pt.specimenType === "donor" ? "Donor #" : "TS#", pt.tsNumber, "Specimen Type", Config.SPECIMEN_TYPES[abo.specimenType] || "Adult Patient", "ABO/Rh", abo.overallLabel],
         ["Collection Date", pt.collectionDate, "Testing Date", pt.testingDate, "Tech", pt.techInitials, "Transfused Last 3 Mo", pt.transfusedLast3Mo ? "Yes (Ineligible)" : "No (Eligible)"],
         ["Exclusion Policy", `Global: ${CE.describeRule(settings.globalDosageRule)}`, "Marking", settings.stopMarkingWhenExcluded ? "Stop When Excluded" : "Mark All Negative", "Custom Overrides", customPairs.join("; ") || "None"],
         [],
@@ -463,6 +463,7 @@
             c3Status: res.datResult.c3Status,
           },
           validationIssues: res.issues.map(({ severity, location, message }) => ({ severity, location, message })),
+          documentationIncomplete: (res.documentation?.missing || []).map(m => m.message),
         },
       };
       const tsSlug = caseState.patient.tsNumber.trim() ? `TS${caseState.patient.tsNumber.trim()}` : "";

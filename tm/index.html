@@ -37,18 +37,19 @@
       <div class="patient-summary-primary">
         <div class="patient-summary-identity" id="patientSummaryIdentity"></div>
         <div class="patient-summary-meta" id="patientSummaryMeta"></div>
+        <div class="patient-summary-clinical" id="patientSummaryClinical"></div>
       </div>
       <div class="patient-summary-actions">
         <span id="patientSummaryElig"></span>
         <button type="button" class="btn btn-sm patient-summary-edit-btn" id="btnJumpToPatient" tabindex="-1" title="Jump to Case &amp; Specimen Documentation">↑ Edit Patient</button>
       </div>
     </div>
-    <div id="stickyValidationStrip" class="sticky-validation-strip all-ok" aria-hidden="true">
+    <div id="stickyValidationStrip" class="sticky-validation-strip is-neutral" aria-hidden="true">
       <div class="sticky-validation-header" id="stickyValidationToggle" role="button" tabindex="-1" aria-expanded="false" aria-controls="stickyValidationDrawer">
         <div class="sticky-validation-header-inner">
           <div class="sticky-validation-summary">
-            <span id="stickyValidationIcon" class="sv-status-icon" aria-hidden="true">✓</span>
-            <span id="stickyValidationSummaryText">Data Validation: Passed (0 errors, 0 warnings)</span>
+            <span id="stickyValidationIcon" class="sv-status-icon" aria-hidden="true">i</span>
+            <span id="stickyValidationSummaryText">Data Validation: Awaiting Case Entry</span>
           </div>
           <span class="sticky-validation-hint"><span id="stickyValidationHintText">Click to expand</span><span class="sv-chevron" aria-hidden="true">▾</span></span>
         </div>
@@ -81,7 +82,12 @@
             <div class="form-grid">
               <div class="field"><label for="ptName" id="ptNameLabel">Patient Name (Last, First)</label><input id="ptName" type="text" placeholder="e.g., Doe, John" /></div>
               <div class="field"><label for="ptMrn">MRN</label><input id="ptMrn" type="text" placeholder="e.g., 354987" /></div>
-              <div class="field"><label for="ptTs" id="ptTsLabel">TS#</label><input id="ptTs" type="text" inputmode="numeric" placeholder="e.g., 156" /></div>
+              <div class="field"><label for="ptDob">DOB <span class="field-opt">(Opt.)</span></label><input id="ptDob" type="date" /></div>
+              <div class="field">
+                <label for="ptTs" id="ptTsLabel">TS#</label>
+                <input id="ptTs" type="text" inputmode="numeric" placeholder="e.g., 156" />
+                <div class="field-error-msg hidden" id="ptTsError" role="alert"></div>
+              </div>
               <div class="field">
                 <label for="ptSpecimenType">Specimen Type</label>
                 <select id="ptSpecimenType">
@@ -91,7 +97,11 @@
                 </select>
               </div>
               <div class="field"><label for="ptCollDate">Collection Date</label><input id="ptCollDate" type="date" /></div>
-              <div class="field"><label for="ptTestDate">Testing Date</label><input id="ptTestDate" type="date" /></div>
+              <div class="field">
+                <label for="ptTestDate">Testing Date</label>
+                <input id="ptTestDate" type="date" />
+                <div class="field-error-msg hidden" id="ptTestDateError" role="alert"></div>
+              </div>
               <div class="field"><label for="ptTech">Tech Initials</label><input id="ptTech" type="text" placeholder="e.g., CC" maxlength="10" /></div>
             </div>
             <div class="eligibility-bar">
@@ -103,7 +113,10 @@
             </div>
           </div>
           <div class="case-actions-bar no-print">
-            <div class="muted-note">Local offline workstation — patient identifiers stay strictly in this browser.</div>
+            <div class="case-persistence-info">
+              <span id="casePersistenceBadge" class="badge badge-neutral">Session-Only</span>
+              <span id="casePersistenceNote" class="muted-note">Not auto-saved — active case stays in memory only and clears on reload. Export JSON to save workup.</span>
+            </div>
             <div class="flex-row">
               <button class="btn btn-primary" id="btnPrint">Print / Save PDF</button>
               <button class="btn" id="btnExportCsv">Export CSV</button>
@@ -113,9 +126,9 @@
               <button class="btn btn-danger" id="btnClearCase">Clear Case</button>
             </div>
           </div>
-          <div id="validationBar" class="validation-bar all-ok">
+          <div id="validationBar" class="validation-bar is-neutral">
             <div class="validation-header" id="validationToggle" role="button" tabindex="0" aria-expanded="false" aria-controls="validationList">
-              <span id="validationSummaryText">Data Validation: Passed (0 errors, 0 warnings)</span>
+              <span id="validationSummaryText">Data Validation: Awaiting Case Entry</span>
               <span class="muted-note no-print">Click or press Enter to expand / collapse</span>
             </div>
             <div id="validationList" class="validation-list collapsed"></div>
@@ -269,7 +282,6 @@
             <button type="button" class="btn btn-danger btn-sm" id="btnRemoveAllPhenos" title="Remove all Red Cell Phenotyping cards">Remove All</button>
           </div>
         </div>
-        <div class="sub-toolbar pheno-donor-toolbar no-print" id="phenoDonorBar"></div>
         <div class="card-body"><div id="phenotypeContainer"></div></div>
       </div>
     </section>
@@ -491,7 +503,10 @@
           <div class="field">
             <div class="field-header">
               <label for="scLotSelect">Select Saved Selected Cells Lot</label>
-              <span id="scConcBadge" class="badge badge-blue">0.8% Selected Cells</span>
+              <div class="flex-row">
+                <span id="scConcBadge" class="badge badge-blue">0.8% Selected Cells</span>
+                <span id="scExpiryBadge"></span>
+              </div>
             </div>
             <select id="scLotSelect"></select>
           </div>
@@ -532,6 +547,7 @@
     </div>
   </div>
 
+  <div id="fieldErrorPopover" class="field-error-popover hidden no-print" role="status" aria-live="polite"></div>
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
   <script src="antigram_library/library_bundle.js"></script>

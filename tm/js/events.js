@@ -50,7 +50,11 @@
     let stickyRaf = null;
     const scheduleStickySync = () => {
       if (stickyRaf !== null) return;
-      stickyRaf = window.requestAnimationFrame(() => { stickyRaf = null; UI.syncStickySummaryVisibility(); });
+      stickyRaf = window.requestAnimationFrame(() => {
+        stickyRaf = null;
+        UI.syncStickySummaryVisibility();
+        UI.repositionFieldErrorPopover();
+      });
     };
     window.addEventListener("scroll", scheduleStickySync, { passive: true });
     window.addEventListener("resize", scheduleStickySync, { passive: true });
@@ -78,6 +82,7 @@
       const openModals = $$(".modal-backdrop.open");
       if (openModals.length === 0) {
         if (e.key === "Escape") {
+          UI.hideFieldErrorPopover(true);
           const d = $("stickyValidationDrawer");
           if (d && !d.classList.contains("collapsed")) { e.preventDefault(); UI.setStickyValidationExpanded(false); }
         }
@@ -121,8 +126,8 @@
       } else exec();
     });
 
-    [["ptName", "name"], ["ptMrn", "mrn"], ["ptCollDate", "collectionDate"], ["ptTestDate", "testingDate"], ["ptTech", "techInitials"]].forEach(([id, key]) => {
-      $(id).addEventListener("input", e => { Actions.setPatientField(key, e.target.value); UI.renderValidationOnly(); });
+    [["ptName", "name"], ["ptMrn", "mrn"], ["ptDob", "dob"], ["ptCollDate", "collectionDate"], ["ptTestDate", "testingDate"], ["ptTech", "techInitials"]].forEach(([id, key]) => {
+      $(id)?.addEventListener("input", e => { Actions.setPatientField(key, e.target.value); UI.renderValidationOnly(); });
     });
     $("ptTs").addEventListener("input", e => {
       Actions.setPatientField("tsNumber", e.target.value);
@@ -147,6 +152,8 @@
     });
     $("btnExportJson").addEventListener("click", () => {
       Storage.exportInvestigationJson(Store.caseState, Actions.getLastInvestigationResult(), Store.settings);
+      Store.ui.caseExported = true;
+      UI.syncCasePersistenceIndicator();
       UI.showToast("Exported case + lot snapshots to JSON.", "ok");
     });
     $("btnImportCase").addEventListener("click", () => $("fileImportCase").click());
@@ -161,26 +168,102 @@
       } catch (err) { UI.showToast(`Case import failed: ${err.message}`, "err"); }
     });
     $("btnClearCase").addEventListener("click", () => {
-      UI.openConfirm("Clear Current Case", "Clear all patient details, ABO/Rh & Weak D typing, Screen/Panel/AC reactions, Selected Cells, phenotypes, crossmatch units, and DAT results?", () => {
+      if (!Actions.hasUnsavedCaseData()) { UI.showToast("Case is already empty.", "info"); return; }
+      UI.openConfirm("Clear Current Case?", "Clear all patient details, ABO/Rh & Weak D typing, Screen/Panel/AC reactions, Selected Cells, phenotypes, crossmatch units, and DAT results?", () => {
         Actions.clearCase(); UI.renderAll(); UI.showToast("Case cleared.", "ok");
-      });
+      }, { confirmText: "Clear Case", confirmClass: "btn-danger" });
     });
   }
 
   function bindAntigramAndQuickGradeEvents() {
-    [
-      ["screenMethodSelect", "change", e => Actions.setScreenMethod(e.target.value)],
-      ["screenLotSelect", "change", e => Actions.setScreenLot(e.target.value)],
-      ["panelMethodSelect", "change", e => Actions.setPanelMethod(e.target.value)],
-      ["panelLotSelect", "change", e => Actions.setPanelLot(e.target.value)],
-    ].forEach(([id, ev, fn]) => $(id).addEventListener(ev, e => { fn(e); UI.renderAll(); }));
-    $("btnClearAboRh").addEventListener("click", () => { Actions.clearAboRhTyping(); UI.renderAll(); UI.showToast("Cleared ABO/Rh & Weak D reactions.", "info"); });
-    $("btnClearScreenRxn").addEventListener("click", () => { Actions.clearScreenReactions(); UI.renderAll(); UI.showToast("Cleared Screen reactions.", "info"); });
-    $("btnClearPanelRxn").addEventListener("click", () => { Actions.clearPanelReactions(); UI.renderAll(); UI.showToast("Cleared Panel & Autocontrol reactions.", "info"); });
+    const handleMethodChange = (role, selEl) => {
+      const isPanel = role === "panel", label = isPanel ? "Antibody Panel" : "Antibody Screen";
+      const prevMethod = Store.caseState[`${role}Method`], nextMethod = selEl.value;
+      if (prevMethod === nextMethod) return;
+      const drop = Actions.willMethodChangeDropReactions(role, nextMethod);
+      const apply = () => {
+        isPanel ? Actions.setPanelMethod(nextMethod) : Actions.setScreenMethod(nextMethod);
+        UI.renderAll();
+      };
+      if (drop.willDrop) {
+        const msg = drop.scope === "all"
+          ? `Switching ${label} from ${prevMethod} to ${nextMethod} changes the required cell concentration and will permanently clear all entered ${label}${isPanel ? " and Autocontrol" : ""} reactions. Continue?`
+          : `Switching ${label} from ${prevMethod} to ${nextMethod} will permanently clear entered reactions in removed phase(s): ${drop.droppedPhases.join(", ")}. Continue?`;
+        UI.openConfirm(`Switch ${label} Method?`, msg, apply, {
+          confirmText: "Switch & Clear", confirmClass: "btn-danger",
+          onCancel: () => { selEl.value = prevMethod; },
+        });
+      } else {
+        apply();
+      }
+    };
+    const handleLotChange = (role, selEl) => {
+      const isPanel = role === "panel", label = isPanel ? "Panel" : "Screen";
+      const prevLotId = Store.caseState[`${role}LotId`], nextLotId = selEl.value;
+      if (prevLotId === nextLotId) return;
+      const nextLot = Store.library.find(l => l.id === nextLotId) || null;
+      const hasRxns = isPanel ? Actions.hasPanelReactions() : Actions.hasScreenReactions();
+      const isExp = Boolean(nextLot && Utils.isExpiredDate(nextLot.expDate));
+      const apply = () => {
+        isPanel ? Actions.setPanelLot(nextLotId) : Actions.setScreenLot(nextLotId);
+        UI.renderAll();
+      };
+      const revert = () => { selEl.value = prevLotId; };
+      if (hasRxns && isExp) {
+        UI.openConfirm(
+          `Use Expired ${label} Lot & Clear Reactions?`,
+          `${nextLot.name} (Lot ${nextLot.lotNumber}) expired on ${nextLot.expDate} and should not be used for routine clinical testing.\n\nSwitching lots will also permanently clear all entered ${label} reactions. Proceed anyway?`,
+          apply, { confirmText: "Use Expired & Clear", confirmClass: "btn-danger", onCancel: revert }
+        );
+      } else if (hasRxns) {
+        UI.openConfirm(
+          `Change ${label} Lot & Clear Reactions?`,
+          `You have ${label.toLowerCase()} reactions entered for the current lot. Switching to ${nextLot ? `Lot ${nextLot.lotNumber}` : "no lot"} will permanently clear those reactions. Continue?`,
+          apply, { confirmText: "Switch & Clear", confirmClass: "btn-danger", onCancel: revert }
+        );
+      } else if (isExp) {
+        UI.openConfirm(
+          `Use Expired ${label} Lot?`,
+          `${nextLot.name} (Lot ${nextLot.lotNumber}) expired on ${nextLot.expDate}. Expired reagents must not be used for routine clinical testing unless authorized for training or review. Proceed with this expired lot?`,
+          apply, { confirmText: "Use Expired Lot", confirmClass: "btn-danger", onCancel: revert }
+        );
+      } else {
+        apply();
+      }
+    };
+    $("screenMethodSelect").addEventListener("change", e => handleMethodChange("screen", e.target));
+    $("screenLotSelect").addEventListener("change", e => handleLotChange("screen", e.target));
+    $("panelMethodSelect").addEventListener("change", e => handleMethodChange("panel", e.target));
+    $("panelLotSelect").addEventListener("change", e => handleLotChange("panel", e.target));
+
+    $("btnClearAboRh").addEventListener("click", () => {
+      if (!CE.hasAnyAboRhEntry(Store.caseState.aboRhTyping)) return;
+      UI.openConfirm("Clear ABO/Rh & Weak D Reactions?", "This will permanently clear all entered Forward, Reverse, Rh (D), and Weak D reactions.", () => {
+        Actions.clearAboRhTyping(); UI.renderAll(); UI.showToast("Cleared ABO/Rh & Weak D reactions.", "info");
+      }, { confirmText: "Clear ABO/Rh", confirmClass: "btn-danger" });
+    });
+    $("btnClearScreenRxn").addEventListener("click", () => {
+      if (!Actions.hasScreenReactions()) return;
+      UI.openConfirm("Clear Antibody Screen Reactions?", "This will permanently clear all entered Antibody Screen cell reactions.", () => {
+        Actions.clearScreenReactions(); UI.renderAll(); UI.showToast("Cleared Screen reactions.", "info");
+      }, { confirmText: "Clear Screen", confirmClass: "btn-danger" });
+    });
+    $("btnClearPanelRxn").addEventListener("click", () => {
+      if (!Actions.hasPanelReactions()) return;
+      UI.openConfirm("Clear Antibody Panel Reactions?", "This will permanently clear all entered Antibody Panel and Autocontrol reactions (and reset any selected antibody combination).", () => {
+        Actions.clearPanelReactions(); UI.renderAll(); UI.showToast("Cleared Panel & Autocontrol reactions.", "info");
+      }, { confirmText: "Clear Panel", confirmClass: "btn-danger" });
+    });
     $("btnEditTypeScreen")?.addEventListener("click", () => UI.switchTab("type-screen"));
 
     $("aboRhContainer").addEventListener("change", e => {
       if (e.target.id === "chkPerformWeakD") {
+        if (!e.target.checked && Actions.hasWeakDReactions()) {
+          UI.openConfirm("Disable Weak D & Clear Reactions?", "Unchecking Weak D Testing will clear all entered Weak D Anti-D, Diluent Control, and Check Cell results. Continue?", () => {
+            Actions.setWeakDPerformed(false); UI.renderAll();
+          }, { confirmText: "Disable & Clear", confirmClass: "btn-danger", onCancel: () => { e.target.checked = true; } });
+          return;
+        }
         Actions.setWeakDPerformed(e.target.checked);
         UI.renderAll();
       }
@@ -206,13 +289,49 @@
     const bindReactionContainer = tabEl => {
       tabEl.addEventListener("focusin", e => {
         const inp = e.target.closest(".rxn-input");
-        if (inp) { Store.ui.activeFieldFocus = null; Store.ui.activeReactionTarget = captureFocus(inp); return; }
+        if (inp) {
+          Store.ui.activeFieldFocus = null;
+          Store.ui.activeReactionTarget = captureFocus(inp);
+          if (inp.dataset.fieldError) UI.showFieldErrorPopover(inp, true);
+          else UI.hideFieldErrorPopover();
+          return;
+        }
         const meta = e.target.closest("[data-focus-key]");
-        if (meta) Store.ui.activeFieldFocus = captureFocus(meta, meta.dataset.focusKey);
+        if (meta) {
+          Store.ui.activeFieldFocus = captureFocus(meta, meta.dataset.focusKey);
+          if (meta.dataset.fieldError) UI.showFieldErrorPopover(meta, true);
+          else UI.hideFieldErrorPopover();
+        }
       });
       tabEl.addEventListener("focusout", e => {
-        if (Store.ui.isRenderingInvestigation || !e.target?.closest?.("[data-focus-key]")) return;
+        if (Store.ui.isRenderingInvestigation) return;
+        const leftRxn = e.target?.closest?.(".rxn-input");
+        if (leftRxn) {
+          if (!e.relatedTarget?.closest?.("[data-field-error]")) UI.hideFieldErrorPopover();
+          const phLow = String(leftRxn.dataset.phase || "").toLowerCase();
+          const isConditional = leftRxn.dataset.scope === "dat" || leftRxn.dataset.scope === "weakd" || Config.NON_REACTION_PHASES.has(phLow);
+          if (isConditional && !leftRxn.value.trim()) {
+            window.requestAnimationFrame(() => {
+              if (!Store.ui.isRenderingInvestigation) UI.renderIncrementalUpdate(false);
+            });
+          }
+          return;
+        }
+        if (!e.target?.closest?.("[data-focus-key]")) return;
         if (!e.relatedTarget?.closest?.("[data-focus-key]")) Store.ui.activeFieldFocus = null;
+        if (!e.relatedTarget?.closest?.("[data-field-error]")) UI.hideFieldErrorPopover();
+      });
+      tabEl.addEventListener("mouseover", e => {
+        const errEl = e.target.closest(".rxn-input[data-field-error], [data-focus-key][data-field-error]");
+        if (errEl) UI.showFieldErrorPopover(errEl, false);
+      });
+      tabEl.addEventListener("mouseout", e => {
+        const errEl = e.target.closest(".rxn-input[data-field-error], [data-focus-key][data-field-error]");
+        if (!errEl) return;
+        if (e.relatedTarget && errEl.contains(e.relatedTarget)) return;
+        const active = document.activeElement;
+        if (active && active.dataset?.fieldError) UI.showFieldErrorPopover(active, true);
+        else UI.hideFieldErrorPopover();
       });
       tabEl.addEventListener("input", e => {
         const inp = e.target.closest(".rxn-input"); if (!inp) return;
@@ -247,10 +366,11 @@
         if (scope === "weakd") {
           const allWd = $$('.rxn-input[data-scope="weakd"]', tabEl);
           const idx = allWd.indexOf(inp);
+          const wdColOf = el => (el.dataset.phase === "antiD" || el.dataset.phase === "antiDCc") ? 0 : 1;
           if (e.key === "Enter" || e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
-            const colIdx = idx % 2;
-            const col = allWd.filter((_, i) => i % 2 === colIdx);
+            const colIdx = wdColOf(inp);
+            const col = allWd.filter(el => wdColOf(el) === colIdx);
             const next = col[col.indexOf(inp) + (e.key === "ArrowUp" ? -1 : 1)];
             if (next) { next.focus(); next.select(); }
           } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
@@ -340,14 +460,34 @@
       const skipped = selected.filter(c => existingIds.has(String(c.cellId))).length;
       const chosen = selected.filter(c => !existingIds.has(String(c.cellId))).map(c => ({ ...Utils.deepClone(c), reactions: Object.fromEntries(phases.map(p => [p, ""])) }));
       if (!chosen.length) { UI.showToast(`Selected cell(s) from lot ${lot.lotNumber} (${scMethod}) are already added.`, "warn"); return; }
-      Actions.addSelectedCellsBlock({ id: Utils.generateId("sc"), lotId: lot.id, name: lot.name, method: scMethod, concentration: lot.concentration, lotNumber: lot.lotNumber, expDate: lot.expDate || "", cells: chosen });
-      UI.closeModal("selectedCellsModal"); UI.renderAll();
       const exp = Utils.isExpiredDate(lot.expDate);
-      UI.showToast(`Added ${chosen.length} Selected Cell(s) from ${lot.lotNumber} (${scMethod})${skipped ? ` (skipped ${skipped} already-added duplicate cell(s))` : ""}${exp ? " [EXPIRED LOT]" : ""}.`, exp ? "warn" : "ok");
+      const doAdd = () => {
+        Actions.addSelectedCellsBlock({ id: Utils.generateId("sc"), lotId: lot.id, name: lot.name, method: scMethod, concentration: lot.concentration, lotNumber: lot.lotNumber, expDate: lot.expDate || "", cells: chosen });
+        UI.closeModal("selectedCellsModal"); UI.renderAll();
+        UI.showToast(`Added ${chosen.length} Selected Cell(s) from ${lot.lotNumber} (${scMethod})${skipped ? ` (skipped ${skipped} already-added duplicate cell(s))` : ""}${exp ? " [EXPIRED LOT]" : ""}.`, exp ? "warn" : "ok");
+      };
+      if (exp) {
+        UI.openConfirm(
+          "Add Cells From Expired Lot?",
+          `${lot.name} (Lot ${lot.lotNumber}) expired on ${lot.expDate}. Expired reagent cells must not be used for routine clinical testing unless authorized for training or review.\n\nAdd ${chosen.length} cell(s) from this expired lot anyway?`,
+          doAdd, { confirmText: "Add Expired Lot Cells", confirmClass: "btn-danger" }
+        );
+      } else {
+        doAdd();
+      }
     });
     $("selectedCellsContainer").addEventListener("click", e => {
       const btn = e.target.closest("[data-remove-sc]");
-      if (btn) { Actions.removeSelectedCellsBlock(btn.dataset.removeSc); UI.renderAll(); }
+      if (!btn) return;
+      const scId = btn.dataset.removeSc;
+      const blk = (Store.caseState.selectedCells || []).find(s => s.id === scId);
+      const doRemove = () => { Actions.removeSelectedCellsBlock(scId); UI.renderAll(); UI.showToast("Removed Selected Cells block.", "info"); };
+      if (Actions.hasSelectedBlockReactions(scId)) {
+        const blkLabel = blk ? `${blk.name} (Lot ${blk.lotNumber})` : "this Selected Cells block";
+        UI.openConfirm("Remove Selected Cells Block?", `${blkLabel} has entered reaction results. Removing it will permanently delete those reactions from the investigation.`, doRemove, { confirmText: "Remove Block", confirmClass: "btn-danger" });
+      } else {
+        doRemove();
+      }
     });
     $("resultsSummaryGrid").addEventListener("click", e => {
       if (e.target.closest("[data-go-dat]")) { UI.switchTab("dat"); return; }
@@ -378,41 +518,40 @@
       else exec();
     });
 
-    const addDonorFromPheno = () => {
+    const addDonorFromPheno = (cardAg = null) => {
       const unit = Actions.addDonorUnit();
       UI.renderAll();
-      const inp = $$("[data-pheno-donor-unit-inp]").find(el => el.dataset.phenoDonorUnitInp === unit.id);
+      const scopeRoot = cardAg ? document.querySelector(`[data-pheno-card="${CSS.escape(cardAg)}"]`) : $("phenotypeContainer");
+      const inp = (scopeRoot && $$("[data-pheno-donor-unit-inp]", scopeRoot).find(el => el.dataset.phenoDonorUnitInp === unit.id))
+        || $$("[data-pheno-donor-unit-inp]").find(el => el.dataset.phenoDonorUnitInp === unit.id);
       if (inp) inp.focus();
     };
-    const removeDonorFromPheno = unitId => {
-      const unit = (Store.caseState.donorUnits || []).find(u => u.id === unitId);
-      if (!unit) return;
-      const doRemove = () => { Actions.removeDonorUnit(unitId); UI.renderAll(); };
-      if (CE.hasAnyRowEntry(unit.reactions)) {
-        const label = unit.unitNumber.trim() || "this donor unit";
-        UI.openConfirm("Remove Donor Unit?", `${label} has Crossmatch reactions entered on the Crossmatch tab. Removing it will delete both its Red Cell Phenotyping and Crossmatch results.`, doRemove, { confirmText: "Remove Donor", confirmClass: "btn-danger" });
-      } else doRemove();
+    const confirmRemoveDonorUnit = unitId => {
+      const summary = Actions.getDonorUnitDataSummary(unitId);
+      if (!summary.exists) return;
+      const doRemove = () => { Actions.removeDonorUnit(unitId); UI.renderAll(); UI.showToast("Removed donor unit.", "info"); };
+      if (summary.hasAnyData) {
+        const label = summary.unit.unitNumber.trim() || "this donor unit";
+        const parts = [];
+        if (summary.hasXm) parts.push("Crossmatch reactions");
+        if (summary.hasPheno) parts.push(`Red Cell Phenotyping results (${summary.phenoAntigens.map(a => `Anti-${a}`).join(", ")})`);
+        const detail = parts.length > 0
+          ? `${label} has ${parts.join(" and ")}. Removing it will permanently delete this donor unit from both Crossmatch and Red Cell Phenotyping.`
+          : `Removing donor unit ${label} will permanently delete it from both Crossmatch and Red Cell Phenotyping.`;
+        UI.openConfirm("Remove Donor Unit?", detail, doRemove, { confirmText: "Remove Donor", confirmClass: "btn-danger" });
+      } else {
+        doRemove();
+      }
     };
-
-    const phenoDonorBar = $("phenoDonorBar");
-    phenoDonorBar?.addEventListener("click", e => {
-      if (e.target.closest("[data-pheno-add-donor]")) { addDonorFromPheno(); return; }
-      const remBtn = e.target.closest("[data-pheno-remove-donor]");
-      if (remBtn) removeDonorFromPheno(remBtn.dataset.phenoRemoveDonor);
-    });
-    phenoDonorBar?.addEventListener("input", e => {
-      const inp = e.target.closest("[data-pheno-donor-unit-inp]");
-      if (!inp || !Actions.updateDonorUnitField(inp.dataset.phenoDonorUnitInp, "unitNumber", inp.value)) return;
-      Store.ui.activeFieldFocus = captureFocus(inp, inp.dataset.focusKey);
-      UI.renderIncrementalUpdate(false);
-    });
-    phenoDonorBar?.addEventListener("change", e => {
-      const sel = e.target.closest("[data-pheno-donor-abo]");
-      if (sel && Actions.updateDonorUnitField(sel.dataset.phenoDonorAbo, "aboRh", sel.value)) UI.renderAll();
-    });
 
     const phenoC = $("phenotypeContainer");
     phenoC.addEventListener("input", e => {
+      const donorInp = e.target.closest("[data-pheno-donor-unit-inp]");
+      if (donorInp && Actions.updateDonorUnitField(donorInp.dataset.phenoDonorUnitInp, "unitNumber", donorInp.value)) {
+        Store.ui.activeFieldFocus = captureFocus(donorInp, donorInp.dataset.focusKey);
+        UI.renderIncrementalUpdate(false);
+        return;
+      }
       const metaEl = e.target.closest("[data-pheno-meta]");
       if (metaEl && metaEl.tagName === "INPUT") {
         Actions.updatePhenotypeMeta(metaEl.dataset.phenoAg, metaEl.dataset.phenoMeta, metaEl.value);
@@ -428,6 +567,8 @@
       }
     });
     phenoC.addEventListener("change", e => {
+      const donorAbo = e.target.closest("[data-pheno-donor-abo]");
+      if (donorAbo && Actions.updateDonorUnitField(donorAbo.dataset.phenoDonorAbo, "aboRh", donorAbo.value)) { UI.renderAll(); return; }
       const metaSel = e.target.closest("select[data-pheno-meta]");
       if (metaSel) { Actions.updatePhenotypeMeta(metaSel.dataset.phenoAg, metaSel.dataset.phenoMeta, metaSel.value); UI.renderAll(); return; }
       const prevChk = e.target.closest("[data-pheno-prev]");
@@ -443,16 +584,49 @@
       }
     });
     phenoC.addEventListener("click", e => {
-      if (e.target.closest("[data-pheno-add-donor]")) { addDonorFromPheno(); return; }
+      const addDonorBtn = e.target.closest("[data-pheno-add-donor]");
+      if (addDonorBtn) { addDonorFromPheno(addDonorBtn.closest("[data-pheno-card]")?.dataset.phenoCard || null); return; }
       const remDonorBtn = e.target.closest("[data-pheno-remove-donor]");
-      if (remDonorBtn) { removeDonorFromPheno(remDonorBtn.dataset.phenoRemoveDonor); return; }
+      if (remDonorBtn) { confirmRemoveDonorUnit(remDonorBtn.dataset.phenoRemoveDonor); return; }
       const btn = e.target.closest("[data-del-pheno]");
-      if (btn) { Actions.removePhenotypeCard(btn.dataset.delPheno, Actions.getLastInvestigationResult().suspected); UI.renderAll(); }
+      if (!btn) return;
+      const ag = btn.dataset.delPheno;
+      const doRemove = () => { Actions.removePhenotypeCard(ag, Actions.getLastInvestigationResult().suspected); UI.renderAll(); UI.showToast(`Removed Anti-${ag} phenotyping card.`, "info"); };
+      if (Actions.hasPhenotypeCardData(ag)) {
+        UI.openConfirm(`Remove Anti-${ag} Phenotyping Card?`, `The Anti-${ag} card contains entered reagent, control, patient, or donor phenotyping data. Removing it will permanently clear these entries.`, doRemove, { confirmText: "Remove Card", confirmClass: "btn-danger" });
+      } else {
+        doRemove();
+      }
     });
 
-    $("xmMethodSelect").addEventListener("change", e => { Actions.setCrossmatchMethod(e.target.value); UI.renderAll(); });
+    const handleXmMethodChange = (nextMethod, revertEl = null) => {
+      const prevMethod = Store.caseState.crossmatch?.method || "LISS";
+      if (prevMethod === nextMethod) return;
+      const drop = Actions.willXmMethodChangeDropReactions(nextMethod);
+      const apply = () => {
+        Actions.setCrossmatchMethod(nextMethod);
+        UI.renderAll();
+        UI.showToast(`Switched crossmatch method to ${nextMethod}.`, "info");
+      };
+      if (drop.willDrop) {
+        UI.openConfirm(
+          "Switch Crossmatch Method?",
+          `Switching from ${prevMethod} to ${nextMethod} will permanently clear entered crossmatch reactions in removed phase(s): ${drop.droppedPhases.join(", ")}. Continue?`,
+          apply,
+          { confirmText: "Switch & Clear Phases", confirmClass: "btn-danger", onCancel: () => { if (revertEl) revertEl.value = prevMethod; } }
+        );
+      } else {
+        apply();
+      }
+    };
+    $("xmMethodSelect").addEventListener("change", e => handleXmMethodChange(e.target.value, e.target));
     $("btnAddDonorUnit").addEventListener("click", () => { Actions.addDonorUnit(); UI.renderAll(); });
-    $("btnClearXmRxn")?.addEventListener("click", () => { Actions.clearCrossmatchReactions(); UI.renderAll(); UI.showToast("Cleared crossmatch reactions.", "info"); });
+    $("btnClearXmRxn")?.addEventListener("click", () => {
+      if (!Actions.hasCrossmatchReactions()) return;
+      UI.openConfirm("Clear Crossmatch Reactions?", "This will permanently clear all entered crossmatch reactions across all donor units (donor units and phenotyping results will be kept).", () => {
+        Actions.clearCrossmatchReactions(); UI.renderAll(); UI.showToast("Cleared crossmatch reactions.", "info");
+      }, { confirmText: "Clear XM Reactions", confirmClass: "btn-danger" });
+    });
     $("btnXmGoTypeScreen")?.addEventListener("click", () => UI.switchTab("type-screen"));
     $("btnXmGoPheno")?.addEventListener("click", () => {
       UI.switchTab("investigation");
@@ -467,12 +641,7 @@
     });
     xmTabEl?.addEventListener("click", e => {
       const swBtn = e.target.closest("[data-set-xm-method]");
-      if (swBtn) {
-        const nextMethod = swBtn.dataset.setXmMethod;
-        Actions.setCrossmatchMethod(nextMethod);
-        UI.renderAll();
-        UI.showToast(`Switched crossmatch method to ${nextMethod}.`, "info");
-      }
+      if (swBtn) handleXmMethodChange(swBtn.dataset.setXmMethod, $("xmMethodSelect"));
     });
     const xmC = $("crossmatchContainer");
     xmC.addEventListener("input", e => {
@@ -487,17 +656,26 @@
     });
     xmC.addEventListener("click", e => {
       const btn = e.target.closest("[data-remove-donor]");
-      if (btn) { Actions.removeDonorUnit(btn.dataset.removeDonor); UI.renderAll(); }
+      if (btn) confirmRemoveDonorUnit(btn.dataset.removeDonor);
     });
   }
 
   function bindDatEvents() {
     $("btnClearDat")?.addEventListener("click", () => {
-      Actions.clearDat();
-      UI.renderAll();
-      UI.showToast("Cleared DAT & Differential DAT reactions.", "info");
+      if (!CE.hasAnyDatEntry(Store.caseState.dat)) return;
+      UI.openConfirm("Clear DAT & Differential DAT Reactions?", "This will permanently clear all entered Polyspecific, Saline Control, Anti-IgG, and Anti-C3 DAT results.", () => {
+        Actions.clearDat();
+        UI.renderAll();
+        UI.showToast("Cleared DAT & Differential DAT reactions.", "info");
+      }, { confirmText: "Clear DAT", confirmClass: "btn-danger" });
     });
     $("chkPerformDiffDat")?.addEventListener("change", e => {
+      if (!e.target.checked && Actions.hasDatDiffReactions()) {
+        UI.openConfirm("Disable Differential DAT & Clear Reactions?", "Unchecking Differential DAT will clear all entered monospecific Anti-IgG and Anti-C3 reactions. Continue?", () => {
+          Actions.setDatDiffPerformed(false); UI.renderAll();
+        }, { confirmText: "Disable & Clear", confirmClass: "btn-danger", onCancel: () => { e.target.checked = true; } });
+        return;
+      }
       Actions.setDatDiffPerformed(e.target.checked);
       UI.renderAll();
     });
