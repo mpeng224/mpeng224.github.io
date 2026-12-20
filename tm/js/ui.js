@@ -2370,13 +2370,6 @@
     syncPolicyBadges() {
       const defSet = Config.buildDefaultSettings(), globalLabel = CE.describeRule(Store.settings.globalDosageRule);
       const customKeys = Object.keys(Store.settings.antigenOverrides || {}), isGlobalNonDef = !CE.rulesEqual(Store.settings.globalDosageRule, defSet.globalDosageRule);
-      const policyBtn = $("policyBadge");
-      if (policyBtn) {
-        policyBtn.textContent = customKeys.length ? `Global: ${globalLabel} • ${customKeys.length} Custom` : `Global: ${globalLabel}`;
-        policyBtn.title = customKeys.length ? `Click to edit Settings — Custom rules: ${customKeys.map(ag => `${ag} (${CE.describeRule(CE.getEffectiveRule(ag, Store.settings).rule)})`).join(", ")}` : "Click to configure exclusion & marking rules in Settings";
-      }
-      const markingEl = $("markingBadge");
-      if (markingEl) markingEl.textContent = Store.settings.stopMarkingWhenExcluded ? "Stop Marking When Excluded" : "Mark All Negative Cells";
       const noticeEl = $("customRulesNotice");
       if (noticeEl) {
         if (customKeys.length > 0 || isGlobalNonDef) {
@@ -3116,15 +3109,22 @@
     },
     showToast(msg, type = "info") {
       const c = $("toastContainer"); if (!c) return;
-      while (c.children.length >= 4) { const old = c.firstElementChild; if (!old) break; old._dismissToast ? old._dismissToast() : old.remove(); }
+      const key = `${type}::${String(msg ?? "")}`;
+      const existing = [...c.children].find(ch => ch._toastKey === key);
+      if (existing) {
+        if (existing._toastTimer !== null) clearTimeout(existing._toastTimer);
+        c.appendChild(existing);
+        existing._toastTimer = setTimeout(existing._dismissToast, 3600);
+        return;
+      }
+      while (c.children.length >= 3) { const old = c.firstElementChild; if (!old) break; old._dismissToast ? old._dismissToast() : old.remove(); }
       const el = document.createElement("div"); el.className = `toast ${type}`; el.setAttribute("role", type === "err" ? "alert" : "status");
       const span = document.createElement("span"); span.className = "toast-msg"; span.textContent = msg;
       const btn = document.createElement("button"); btn.type = "button"; btn.className = "toast-close"; btn.setAttribute("aria-label", "Dismiss notification"); btn.textContent = "✕";
-      let timerId = null;
-      const dismiss = () => { if (timerId !== null) { clearTimeout(timerId); timerId = null; } el.remove(); };
-      el._dismissToast = dismiss; btn.addEventListener("click", dismiss);
+      const dismiss = () => { if (el._toastTimer !== null) { clearTimeout(el._toastTimer); el._toastTimer = null; } el.remove(); };
+      el._toastKey = key; el._dismissToast = dismiss; btn.addEventListener("click", dismiss);
       el.appendChild(span); el.appendChild(btn); c.appendChild(el);
-      timerId = setTimeout(dismiss, 3600);
+      el._toastTimer = setTimeout(dismiss, 3600);
     },
     switchTab(tabName) {
       UI.hideFieldErrorPopover(true);

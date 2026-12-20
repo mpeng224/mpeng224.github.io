@@ -180,8 +180,6 @@ select {
 .badge-err { background: var(--err-bg); color: var(--err-text); border: 1px solid var(--err-border); }
 .badge-blue { background: var(--ink-blue-soft); color: var(--ink-blue); border: 1px solid #bfdbfe; }
 .badge-neutral { background: #e2e8f0; color: #334155; }
-button.badge-action { cursor: pointer; transition: all 0.14s ease; }
-button.badge-action:hover { filter: brightness(0.95); box-shadow: 0 0 0 2px rgba(29, 78, 216, 0.16); }
 .nav-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #f59e0b; margin-left: 6px; vertical-align: middle; }
 .nav-dot.is-unsaved { background: #f59e0b; }
 .nav-dot.is-custom { background: #3b82f6; }
@@ -325,6 +323,9 @@ table.antigram .col-donor {
   border-right: 2px solid #94a3b8; white-space: nowrap; padding: 0 6px;
 }
 table.antigram .col-rxn { position: sticky; right: 0; z-index: 12; min-width: 66px; width: 66px; background: #ffffff; border-left: 2px solid #94a3b8; }
+@media (max-width: 768px) {
+  table.antigram .col-rxn { position: static; right: auto; }
+}
 table.antigram .col-rxn-multi { min-width: 58px; width: 58px; background: #ffffff; }
 table.antigram .col-rxn-first { border-left: 2px solid #94a3b8; }
 table.antigram tr.row-systems th {
@@ -406,6 +407,11 @@ table.antigram tr.row-bottom td { background: #f8fafc; font-weight: 800; color: 
   cursor: pointer; min-width: 34px; transition: all 0.12s ease;
 }
 .grade-pill:hover { background: #eff6ff; border-color: var(--ink-blue); color: var(--ink-blue); }
+@media (max-width: 768px) {
+  .nav-tab { min-height: 38px; display: inline-flex; align-items: center; justify-content: center; }
+  .btn:not(.btn-sm) { min-height: 38px; }
+  .grade-pill { min-height: 34px; min-width: 34px; display: inline-flex; align-items: center; justify-content: center; }
+}
 .outcome-bar {
   padding: 0.5rem 1rem; background: #f8fafc; border-top: 1px solid var(--border-light); font-size: 12.5px; display: flex; gap: 1.25rem;
   flex-wrap: wrap; align-items: center;
@@ -530,6 +536,19 @@ table.pheno-table tr.row-ok td { background: #f0fdf4; }
   border: 1px solid var(--border-light); border-radius: 4px; padding: 0.05rem 0.32rem; margin-left: 0.3rem; white-space: nowrap;
 }
 .na-cell { color: var(--text-light); font-size: 11.5px; user-select: none; }
+@media (max-width: 520px) {
+  table.pheno-table { font-size: 11.5px; }
+  table.pheno-table th, table.pheno-table td { padding: 0.24rem 0.2rem; }
+  table.pheno-table thead th.col-center, table.pheno-table td.col-center { width: 36px; padding: 0.12rem 0.1rem; }
+  table.pheno-table td[data-pheno-status] { max-width: 82px; word-break: break-word; }
+  table.pheno-table td[data-pheno-status] .badge { font-size: 10px; padding: 0.1rem 0.35rem; white-space: normal; text-align: center; }
+  .ctrl-lot-inp, .ctrl-cell-inp, .donor-inline-unit-inp, .donor-inline-abo-sel { width: 100%; min-width: 0; max-width: 112px; }
+  .pheno-inline-fields { flex-wrap: wrap; }
+  .pheno-inline-field { min-width: 0; flex: 1 1 64px; }
+  .pheno-table .rxn-input { min-width: 0; width: 100%; }
+  .pheno-table .tube-hint { white-space: normal; margin-left: 0; }
+  .pheno-table .pheno-divider-row .flex-between { flex-wrap: wrap; gap: 0.3rem; }
+}
 
 /* 8C. STEP 7: IAT CROSSMATCH (TUBE METHOD) */
 .xm-table-wrap { width: 100%; overflow-x: auto; }
@@ -883,7 +902,6 @@ table.antigram.sc-picker-table td.sc-homo-hit { color: var(--ink-blue); font-wei
   display: flex; flex-direction: column; overflow: hidden;
 }
 .modal-sm { max-width: 430px; }
-.modal-lg { max-width: 780px; }
 .modal-xl { max-width: min(1320px, 96vw); }
 .modal-header {
   padding: 0.85rem 1.1rem; background: var(--bg-subtle); border-bottom: 1px solid var(--border-light); display: flex; align-items: center;
@@ -897,7 +915,10 @@ table.antigram.sc-picker-table td.sc-homo-hit { color: var(--ink-blue); font-wei
 }
 .radio-card:hover { background: var(--bg-subtle); }
 .radio-card input { margin-top: 3px; }
-.toast-container { position: fixed; bottom: 1.25rem; right: 1.25rem; z-index: 200; display: flex; flex-direction: column; gap: 0.5rem; max-width: 420px; }
+.toast-container { position: fixed; bottom: 1.25rem; right: 1.25rem; z-index: 200; display: flex; flex-direction: column; gap: 0.5rem; max-width: min(420px, calc(100vw - 2rem)); }
+@media (max-width: 520px) {
+  .toast-container { bottom: 0.75rem; right: 0.75rem; left: 0.75rem; max-width: none; }
+}
 .toast {
   background: #0f172a; color: #ffffff; padding: 0.6rem 0.75rem 0.6rem 1rem; border-radius: var(--radius-sm); box-shadow: var(--shadow-lg);
   font-size: 13px; font-weight: 500; border-left: 4px solid #38bdf8; animation: fadeIn 0.18s ease; display: flex; align-items: flex-start;
@@ -1008,9 +1029,9 @@ table.antigram.sc-picker-table td.sc-homo-hit { color: var(--ink-blue); font-wei
   table.pheno-table { font-size: 8px; }
   table.pheno-table th, table.pheno-table td { padding: 0.16rem 0.3rem; }
   .tube-hint { font-size: 7px; padding: 0 2px; }
-  .xm-table-wrap, .ts-table-wrap, .donor-roster-wrap { overflow: visible !important; }
-  table.xm-table, table.abo-table, table.screen-ws-table, table.dat-table, table.donor-roster-table { min-width: 0 !important; font-size: 8px; }
-  table.xm-table th, table.xm-table td, table.abo-table th, table.abo-table td, table.screen-ws-table th, table.screen-ws-table td, table.weakd-table th, table.weakd-table td, table.dat-table th, table.dat-table td, table.donor-roster-table th, table.donor-roster-table td { padding: 0.18rem 0.3rem; }
+  .xm-table-wrap, .ts-table-wrap { overflow: visible !important; }
+  table.xm-table, table.abo-table, table.screen-ws-table, table.dat-table { min-width: 0 !important; font-size: 8px; }
+  table.xm-table th, table.xm-table td, table.abo-table th, table.abo-table td, table.screen-ws-table th, table.screen-ws-table td, table.weakd-table th, table.weakd-table td, table.dat-table th, table.dat-table td { padding: 0.18rem 0.3rem; }
   table.xm-table thead th.xm-phase-col, table.screen-ws-table thead th.sw-phase-col, table.dat-table thead th.dat-phase-col { background: #0f4c81 !important; color: #ffffff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .rxn-readonly { height: 16px; font-size: 8px; }
   .badge { padding: 0.1rem 0.38rem; font-size: 7.5px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }

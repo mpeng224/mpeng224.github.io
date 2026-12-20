@@ -73,8 +73,9 @@
           const parsed = JSON.parse(raw);
           if (Array.isArray(parsed)) {
             const cleaned = parsed
+              .filter(entry => isPlainObj(entry) && Array.isArray(entry.cells) && entry.cells.some(isPlainObj))
               .map(Storage.normalizeLotRecord)
-              .filter(l => !Config.LEGACY_REMOVED_LOTS.has(l.lotNumber));
+              .filter(l => l.cells.length > 0 && !Config.LEGACY_REMOVED_LOTS.has(l.lotNumber));
             if (cleaned.length !== parsed.length) Storage.saveLibrary(cleaned);
             return cleaned;
           }
@@ -169,7 +170,7 @@
         lotNumber: String(src.lotNumber || "").trim(),
         expDate: String(src.expDate || "").trim(),
         antigens: rawAgs.length > 0 ? rawAgs : [...Config.STANDARD_ANTIGENS],
-        cells: Array.isArray(src.cells) ? src.cells.filter(c => c && typeof c === "object").map(c => ({
+        cells: Array.isArray(src.cells) ? src.cells.filter(isPlainObj).map(c => ({
           cellId: String(c.cellId ?? ""), rh: String(c.rh ?? ""), donor: String(c.donor ?? ""), antigens: Utils.cleanAntigenMap(c.antigens),
         })) : [],
       };
@@ -194,10 +195,12 @@
       const issues = [];
       if (fileName.toLowerCase().endsWith(".json")) {
         const parsed = JSON.parse(cleanText);
-        if (!parsed || !Array.isArray(parsed.cells)) throw new Error("JSON lot must contain a cells array.");
+        const validCells = isPlainObj(parsed) && Array.isArray(parsed.cells) ? parsed.cells.filter(isPlainObj) : [];
+        if (validCells.length === 0) throw new Error("JSON lot must contain a cells array with at least one valid cell object.");
         candidateLot = Storage.normalizeLotRecord({
           ...parsed, id: Utils.generateId("lot"), name: parsed.name || fileName.replace(/\.json$/i, ""),
-          antigens: parsed.antigens || Object.keys(parsed.cells[0]?.antigens || {}),
+          antigens: parsed.antigens || Object.keys(validCells[0]?.antigens || {}),
+          cells: validCells,
         });
       } else {
         const allLines = cleanText.split(/\r?\n/).filter(l => l.trim()), csvMeta = {};
@@ -225,6 +228,7 @@
         const lines = allLines.slice(dataStartIdx);
         if (lines.length < 2) throw new Error("CSV must include a header row and at least 1 cell row.");
         const rawHeaders = Utils.parseCsvLine(lines[0]);
+        while (rawHeaders.length > 0 && !String(rawHeaders[rawHeaders.length - 1] || "").trim()) rawHeaders.pop();
         const roles = { cell: -1, rh: -1, donor: -1 }, agCols = [];
         rawHeaders.forEach((h, idx) => {
           const norm = h.trim().toLowerCase();
@@ -238,6 +242,7 @@
         if (agCols.length === 0) throw new Error("CSV contains no antigen columns.");
         const cells = lines.slice(1).map((line, rIdx) => {
           const cols = Utils.parseCsvLine(line);
+          while (cols.length > rawHeaders.length && !String(cols[cols.length - 1] || "").trim()) cols.pop();
           const cellId = cols[roles.cell] ?? "";
           if (cellId && cols.length !== rawHeaders.length) {
             addIssue(issues, "ERROR", `CSV Row ${dataStartIdx + rIdx + 2} (Cell ${cellId})`,

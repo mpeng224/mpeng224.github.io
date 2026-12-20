@@ -20,13 +20,13 @@
     const file = e.target.files[0]; if (!file) return;
     const reader = new FileReader();
     reader.onload = () => onLoad(String(reader.result || ""), file.name);
+    reader.onerror = () => UI.showToast(`Failed to read file "${file.name}".`, "err");
     reader.readAsText(file);
     e.target.value = "";
   });
 
   function bindNavigationAndModalEvents() {
     $$(".nav-tab").forEach(btn => btn.addEventListener("click", () => UI.switchTab(btn.dataset.tab)));
-    $("policyBadge")?.addEventListener("click", () => UI.switchTab("settings"));
 
     const bindValListJump = listEl => {
       if (!listEl) return;
