@@ -28,12 +28,30 @@
     c3: { imm: "", fiveMin: "", cc: "" },
   });
 
-  /* MODULE 1: CONFIG & SOP CONSTANTS */
   const makeRule = (pathways, lowFreq = false) => ({
     pathways: pathways.map(pw => pw.map(cl => ({ count: cl.count, type: cl.type }))),
     lowFreq: Boolean(lowFreq),
   });
   const ruleOf = (pws, lf = false) => makeRule(pws.map(pw => pw.map(([count, type]) => ({ count, type }))), lf);
+
+  const SCREEN_METHODS = {
+    "GEL IAT": {
+      phases: ["GEL"], antigramMethod: "GEL IAT", antigramHeading: "GEL",
+      ref: "50 µL 0.8% screen cells • 25 µL plasma • 15-45 min @ 37°C • 10 min gel spin • Positive if true agglutination in any well",
+    },
+    "LISS Tube": {
+      phases: ["37°C", "AHG", "CC"], antigramMethod: "LISS", antigramHeading: "LISS",
+      ref: "2 drops plasma • 1 drop 3-5% screen cells • 2 drops LISS • 10-15 min @ 37°C • Record H/macro at 37°C, micro (Wk) if AHG neg, CC ≥ 2+",
+    },
+    "Saline (SIAT)": {
+      phases: ["37°C", "AHG", "CC"], antigramMethod: "SIAT", antigramHeading: "SIAT",
+      ref: "4 drops plasma • 1 drop 3-5% screen cells • No potentiator • 30-60 min @ 37°C • Record H/macro at 37°C, micro (Wk/M+) if AHG neg, CC ≥ 2+",
+    },
+    "PEG Tube": {
+      phases: ["AHG", "CC"], antigramMethod: "PEG", antigramHeading: "PEG",
+      ref: "2 drops plasma • 1 drop 3-5% screen cells • 2 drops PEG • 10-30 min @ 37°C • No 37°C spin • Micro (Wk) if AHG neg, CC ≥ 2+",
+    },
+  };
 
   const Config = {
     APP_TITLE: "Transfusion Medicine Workbench",
@@ -41,7 +59,11 @@
     STORAGE_KEYS: { LIBRARY: "ab_workbench_library", LIBRARY_SEEDED: "ab_workbench_library_seeded", LIBRARY_VERSION: "ab_workbench_library_version", SETTINGS: "ab_workbench_settings" },
     EXTERNAL_LIBRARY_DIR: "antigram_library",
     EXTERNAL_LIBRARY_MANIFEST: "antigram_library/manifest.json",
-    LEGACY_REMOVED_LOTS: new Set(["8RA444", "VS706", "8SC201", "3RA444", "3SS706", "3SC201", ...Array.from({ length: 10 }, (_, i) => `8SL27${String(i + 1).padStart(2, "0")}`), ...Array.from({ length: 10 }, (_, i) => `3SL27${String(i + 1).padStart(2, "0")}`)]),
+    LEGACY_REMOVED_LOTS: new Set([
+      "8RA444", "VS706", "8SC201", "3RA444", "3SS706", "3SC201",
+      ...Array.from({ length: 10 }, (_, i) => `8SL27${String(i + 1).padStart(2, "0")}`),
+      ...Array.from({ length: 10 }, (_, i) => `3SL27${String(i + 1).padStart(2, "0")}`),
+    ]),
     VALID_LOT_TYPES: new Set(["Panel", "Screen", "Selected Cells"]),
     VALID_CONCENTRATIONS: new Set(["0.8%", "3-5%"]),
     ALLELIC_PAIRS: { C: "c", c: "C", E: "e", e: "E", K: "k", k: "K", Kpa: "Kpb", Kpb: "Kpa", Jsa: "Jsb", Jsb: "Jsa", Fya: "Fyb", Fyb: "Fya", Jka: "Jkb", Jkb: "Jka", S: "s", s: "S", M: "N", N: "M", Lua: "Lub", Lub: "Lua" },
@@ -49,7 +71,14 @@
     DOSAGE_DEPENDENT_ANTIGENS: new Set(["C", "E", "c", "e", "Kpb", "Jsb", "Fya", "Fyb", "Jka", "Jkb", "S", "s", "M", "N", "Lub"]),
     makeRule,
     RULE_CATEGORIES: [
-      { id: "dosage", name: "Dosage-Dependent Antigens (Global Default)", description: "Dosage-sensitive antigens governed by the Global Dosage Exclusion Rule.", antigens: ["C", "E", "c", "e", "Kpb", "Jsb", "Fya", "Fyb", "Jka", "Jkb", "S", "s", "M", "N", "Lub"], isGlobalCategory: true, requiresAllele: true },
+      {
+        id: "dosage",
+        name: "Dosage-Dependent Antigens (Global Default)",
+        description: "Dosage-sensitive antigens governed by the Global Dosage Exclusion Rule.",
+        antigens: ["C", "E", "c", "e", "Kpb", "Jsb", "Fya", "Fyb", "Jka", "Jkb", "S", "s", "M", "N", "Lub"],
+        isGlobalCategory: true,
+        requiresAllele: true,
+      },
       { id: "kell_major", name: "Kell Major Antigens (K, k)", description: "Default excludes with 1 homozygous OR 2 heterozygous non-reacting cells.", antigens: ["K", "k"], isGlobalCategory: false, requiresAllele: true },
       { id: "rh_d", name: "D Antigen (RhD)", description: "Default excludes with 2 non-reacting D+ cells (homozygosity via Rh-hr R/R is optional).", antigens: ["D"], isGlobalCategory: false, requiresAllele: true },
       { id: "non_dosage", name: "Non-Dosage Antigens", description: "Non-allelic antigens excluded by 1 non-reacting Ag+ cell by default.", antigens: ["f", "Xga", "Lea", "Leb", "P1"], isGlobalCategory: false, requiresAllele: false },
@@ -76,51 +105,26 @@
       Dia: "Di<sup>a</sup>", Wra: "Wr<sup>a</sup>", Cob: "Co<sup>b</sup>",
     },
     SPECIMEN_TYPES: { adult: "Adult Patient", neonate: "Neonate", donor: "Donor" },
-    METHOD_PHASES: { "GEL IAT": ["GEL"], "LISS Tube": ["37°C", "AHG", "CC"], "Saline (SIAT)": ["37°C", "AHG", "CC"], "PEG Tube": ["AHG", "CC"] },
-    SCREEN_METHOD_INFO: {
-      "GEL IAT": {
-        ref: "50 µL 0.8% screen cells • 25 µL plasma • 15-45 min @ 37°C • 10 min gel spin • Positive if true agglutination in any well",
-        antigramMethod: "GEL IAT", antigramHeading: "GEL",
-      },
-      "LISS Tube": {
-        ref: "2 drops plasma • 1 drop 3-5% screen cells • 2 drops LISS • 10-15 min @ 37°C • Record H/macro at 37°C, micro (Wk) if AHG neg, CC ≥ 2+",
-        antigramMethod: "LISS", antigramHeading: "LISS",
-      },
-      "Saline (SIAT)": {
-        ref: "4 drops plasma • 1 drop 3-5% screen cells • No potentiator • 30-60 min @ 37°C • Record H/macro at 37°C, micro (Wk/M+) if AHG neg, CC ≥ 2+",
-        antigramMethod: "SIAT", antigramHeading: "SIAT",
-      },
-      "PEG Tube": {
-        ref: "2 drops plasma • 1 drop 3-5% screen cells • 2 drops PEG • 10-30 min @ 37°C • No 37°C spin • Micro (Wk) if AHG neg, CC ≥ 2+",
-        antigramMethod: "PEG", antigramHeading: "PEG",
-      },
-    },
+    SCREEN_METHOD_INFO: Object.fromEntries(Object.entries(SCREEN_METHODS).map(([k, { ref, antigramMethod, antigramHeading }]) => [k, { ref, antigramMethod, antigramHeading }])),
+    METHOD_PHASES: Object.fromEntries(Object.entries(SCREEN_METHODS).map(([k, { phases }]) => [k, phases])),
     ABO_RH_OPTIONS: ["O Pos", "O Neg", "A Pos", "A Neg", "B Pos", "B Neg", "AB Pos", "AB Neg"],
     LONG_TERM_PHENOTYPE_ANTIGENS: ["C", "c", "E", "e", "K", "Jka", "Jkb", "Fya", "Fyb", "S", "s"],
     PHENO_METHODS: ["IS", "RT", "37°C", "IAT"],
     XM_METHODS: {
       "Immediate Spin (IS)": {
-        code: "IS",
-        type: "IS",
-        phases: ["I.S."],
+        code: "IS", type: "IS", phases: ["I.S."],
         ref: "2 drops plasma • 1 drop 3-5% donor cells • Spin 20 s • Grade macroscopically only (0, 1+, 2+, 3+, 4+, H) • Eligible ONLY if negative screen & no history of irregular antibodies",
       },
       "Saline (SIAT)": {
-        code: "SIAT",
-        type: "IAT",
-        phases: ["37°C", "AHG", "CC"],
+        code: "SIAT", type: "IAT", phases: ["37°C", "AHG", "CC"],
         ref: "4 drops plasma • 1 drop 3-5% donor cells • No potentiator • 30-60 min @ 37°C • Spin 15 s (37°C macro/H) • Wash 4× • 2 drops Anti-IgG (macro + micro if neg) • CC ≥ 2+",
       },
       "LISS": {
-        code: "LISS",
-        type: "IAT",
-        phases: ["37°C", "AHG", "CC"],
+        code: "LISS", type: "IAT", phases: ["37°C", "AHG", "CC"],
         ref: "2 drops plasma • 1 drop 3-5% donor cells • 2 drops LISS • 10-15 min @ 37°C • Spin 15 s (37°C macro/H) • Wash 4× • 2 drops Anti-IgG (macro + micro if neg) • CC ≥ 2+",
       },
       "PEG": {
-        code: "PEG",
-        type: "IAT",
-        phases: ["AHG", "CC"],
+        code: "PEG", type: "IAT", phases: ["AHG", "CC"],
         ref: "2 drops plasma • 1 drop 3-5% donor cells • 2 drops PEG • 15 min @ 37°C • No 37°C spin • Wash 4× • 2 drops Anti-IgG (macro + micro if neg) • CC ≥ 2+",
       },
     },
@@ -148,7 +152,6 @@
   };
   Config.VALID_REACTION_GRADES = new Set([...Config.NOT_TESTED_GRADES, ...Config.NEGATIVE_REACTION_GRADES, ...Config.POSITIVE_REACTION_GRADES]);
 
-  /* MODULE 2: PURE UTILITIES */
   const Utils = {
     generateId: (prefix) => `${prefix}_${crypto.randomUUID?.().slice(0, 12) ?? `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`}`,
     deepClone: (obj) => structuredClone(obj),
@@ -185,12 +188,9 @@
       });
       return cleaned;
     },
-    cleanAntigenMap(raw) {
-      if (!isPlainObj(raw)) return {};
-      return Object.fromEntries(
-        Object.entries(raw).filter(([k]) => Utils.isSafeObjectKey(k)).map(([k, v]) => [k, v === null || v === undefined ? "/" : String(v)])
-      );
-    },
+    cleanAntigenMap: (raw) => isPlainObj(raw)
+      ? Object.fromEntries(Object.entries(raw).filter(([k]) => Utils.isSafeObjectKey(k)).map(([k, v]) => [k, v === null || v === undefined ? "/" : String(v)]))
+      : {},
     csvEscape(v) { const s = String(v ?? ""); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; },
     parseCsvLine(line) {
       const out = [];

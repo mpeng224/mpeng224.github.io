@@ -141,3 +141,66 @@ test("parseImportedLotFile CSV handles trailing blank columns and flags true mis
   assert.ok(r5.errors.length > 0);
   assert.match(r5.errors[0].message, /4 column\(s\), expected 5/);
 });
+
+test("importCasePayload normalizes missing/invalid fields and remaps unsafe donor IDs", () => {
+  const backing = new Map();
+  const sandbox = {
+    window: {},
+    document: { getElementById: () => null, querySelectorAll: () => [] },
+    localStorage: {
+      getItem: (k) => (backing.has(k) ? backing.get(k) : null),
+      setItem: (k, v) => { backing.set(String(k), String(v)); },
+      removeItem: (k) => { backing.delete(String(k)); },
+      clear: () => { backing.clear(); },
+    },
+    structuredClone: globalThis.structuredClone,
+    crypto: globalThis.crypto,
+    console,
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(tmDir, "js/config.js"), "utf8"), sandbox);
+  vm.runInContext(fs.readFileSync(path.join(tmDir, "js/clinical-engine.js"), "utf8"), sandbox);
+  vm.runInContext(fs.readFileSync(path.join(tmDir, "js/storage.js"), "utf8"), sandbox);
+  vm.runInContext(fs.readFileSync(path.join(tmDir, "js/store.js"), "utf8"), sandbox);
+  const toasts = [];
+  sandbox.TM.UI = {
+    renderAll: () => {},
+    showToast: (msg, type) => toasts.push({ msg, type }),
+    openConfirm: () => {},
+  };
+
+  sandbox.TM.Actions.importCasePayload({
+    caseState: {
+      patient: { name: "Test Pt", specimenType: "invalid_type", aboRh: "Z Pos" },
+      aboRhTyping: { forward: "corrupted" },
+      screenMethod: "BOGUS",
+      panelMethod: "BOGUS",
+      crossmatch: { method: "BOGUS" },
+      dat: null,
+      donorUnits: [{ id: "bad donor/id!", unitNumber: "W1234", aboRh: "A Pos", reactions: { AHG: "0" } }],
+      phenotyping: {
+        K: {
+          method: "BOGUS",
+          donors: { "bad donor/id!": { result: "0", cc: "2+" } },
+        },
+      },
+    },
+  });
+
+  const cs = sandbox.TM.Store.caseState;
+  assert.equal(cs.patient.specimenType, "adult");
+  assert.equal(cs.patient.aboRh, "");
+  assert.equal(cs.screenMethod, "GEL IAT");
+  assert.equal(cs.panelMethod, "GEL IAT");
+  assert.equal(cs.crossmatch.method, "LISS");
+  assert.equal(cs.aboRhTyping.forward.antiA, "");
+  assert.equal(cs.dat.poly.imm, "");
+  assert.equal(cs.donorUnits.length, 1);
+  const safeDonorId = cs.donorUnits[0].id;
+  assert.notEqual(safeDonorId, "bad donor/id!");
+  assert.equal(cs.phenotyping.K.method, "IS");
+  assert.deepEqual({ ...cs.phenotyping.K.donors[safeDonorId] }, { result: "0", cc: "2+" });
+  assert.equal(toasts.length, 1);
+});

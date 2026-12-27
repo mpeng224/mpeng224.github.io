@@ -9,6 +9,8 @@ const tmDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const sandbox = {
   window: {},
   document: { getElementById: () => null, querySelectorAll: () => [] },
+  structuredClone: globalThis.structuredClone,
+  crypto: globalThis.crypto,
   console,
 };
 sandbox.window = sandbox;
@@ -144,4 +146,126 @@ test("DAT evaluation distinguishes negative vs IgG-positive results", () => {
   assert.equal(resPos.polyStatus, "positive_imm");
   assert.equal(resPos.iggStatus, "positive");
   assert.equal(resPos.overallStatus, "positive_igg");
+});
+
+test("unified check-cell validation covers Weak D, Pheno IAT, XM IAT, and DAT", () => {
+  const weakDMiss = makeEmptyAboRhTyping();
+  weakDMiss.forward = { antiA: "4+", antiB: "0", antiAB: "4+" };
+  weakDMiss.reverse = { a1Cells: "0", bCells: "4+" };
+  weakDMiss.rh = { antiD: "0", control: "0" };
+  weakDMiss.weakD = { performed: true, antiD: "0", control: "0", antiDCc: "", controlCc: "" };
+  const wdIssues = [];
+  const wdRes = CE.evaluateAboRhTyping({ patient: { specimenType: "donor" }, aboRhTyping: weakDMiss }, wdIssues);
+  assert.equal(wdRes.weakDDCcStatus, "missing");
+  assert.equal(wdRes.weakDConCcStatus, "missing");
+  assert.ok(wdIssues.some(i => i.severity === "ERROR" && /Check Cells/i.test(i.message)));
+
+  const phenoLowIssues = [];
+  const pLow = CE.evaluatePhenotypeSampleRow({ result: "0", cc: "1+" }, true, "Anti-K", phenoLowIssues);
+  assert.equal(pLow.ccStatus, "invalid_low");
+  assert.equal(pLow.status, "invalid");
+  const pUnnecIssues = [];
+  const pPosCc = CE.evaluatePhenotypeSampleRow({ result: "2+", cc: "2+" }, true, "Anti-K", pUnnecIssues);
+  assert.equal(pPosCc.status, "pos");
+  assert.equal(pPosCc.ccStatus, "unnecessary_positive");
+  assert.ok(pUnnecIssues.some(i => i.severity === "WARNING"));
+
+  const xmIssues = [];
+  const xm = CE.evaluateCrossmatch({
+    patient: { aboRh: "O Pos", transfusedLast3Mo: false },
+    crossmatch: { method: "LISS", historyOfIrregularAb: false },
+    donorUnits: [
+      { id: "u1", unitNumber: "U1", aboRh: "O Pos", reactions: { "37°C": "0", AHG: "0", CC: "1+" } },
+      { id: "u2", unitNumber: "U2", aboRh: "O Pos", reactions: { "37°C": "0", AHG: "0", CC: "" } },
+    ],
+  }, [], {}, xmIssues, "O Pos", "negative");
+  assert.equal(xm.unitResults[0].compat, "Invalid");
+  assert.equal(xm.unitResults[1].compat, "Invalid");
+
+  const datLow = makeEmptyDat();
+  datLow.poly = { imm: "0", fiveMin: "0", cc: "1+" };
+  datLow.saline = { imm: "0", fiveMin: "0" };
+  assert.equal(CE.evaluateDat({ dat: datLow }, []).polyStatus, "invalid_cc");
+});
+
+test("DAT handles 5-min RT pending, Saline Control positive, and Poly Pos / Diff Neg discrepancy", () => {
+  const dat5 = makeEmptyDat();
+  dat5.poly = { imm: "0", fiveMin: "", cc: "" };
+  dat5.saline = { imm: "0", fiveMin: "" };
+  assert.equal(CE.evaluateDat({ dat: dat5 }, []).polyStatus, "five_min_pending");
+
+  const datSal = makeEmptyDat();
+  datSal.poly = { imm: "2+", fiveMin: "", cc: "" };
+  datSal.saline = { imm: "1+", fiveMin: "" };
+  const resSal = CE.evaluateDat({ dat: datSal }, []);
+  assert.equal(resSal.salinePositive, true);
+  assert.equal(resSal.overallStatus, "unable_to_report");
+  assert.equal(resSal.interpretation, "Unable to report");
+
+  const datDisc = makeEmptyDat();
+  datDisc.poly = { imm: "2+", fiveMin: "", cc: "" };
+  datDisc.saline = { imm: "0", fiveMin: "0" };
+  datDisc.diffPerformed = true;
+  datDisc.igg = { imm: "0", cc: "2+" };
+  datDisc.c3 = { imm: "0", fiveMin: "0", cc: "2+" };
+  const discIssues = [];
+  const resDisc = CE.evaluateDat({ dat: datDisc }, discIssues);
+  assert.equal(resDisc.overallStatus, "discrepancy");
+  assert.ok(discIssues.some(i => i.severity === "ERROR" && /negative/i.test(i.message)));
+});
+
+test("ABO discrepancy and neonate forward-only typing behave per SOP", () => {
+  const disc = makeEmptyAboRhTyping();
+  disc.forward = { antiA: "4+", antiB: "0", antiAB: "4+" };
+  disc.reverse = { a1Cells: "2+", bCells: "4+" };
+  disc.rh = { antiD: "4+", control: "0" };
+  const resDisc = CE.evaluateAboRhTyping({ patient: { specimenType: "adult" }, aboRhTyping: disc }, []);
+  assert.equal(resDisc.aboStatus, "discrepancy");
+  assert.equal(resDisc.overallStatus, "error");
+
+  const neo = makeEmptyAboRhTyping();
+  neo.forward = { antiA: "0", antiB: "4+", antiAB: "4+" };
+  neo.reverse = { a1Cells: "", bCells: "" };
+  neo.rh = { antiD: "0", control: "0" };
+  const resNeo = CE.evaluateAboRhTyping({ patient: { specimenType: "neonate" }, aboRhTyping: neo }, []);
+  assert.equal(resNeo.aboGroup, "B");
+  assert.equal(resNeo.aboStatus, "valid");
+  assert.equal(resNeo.weakDIndicated, true);
+});
+
+const devCasesDir = path.resolve(tmDir, "..", "dev-cases");
+test("all 5 dev-cases evaluate cleanly with expected clinical invariants", { skip: !fs.existsSync(devCasesDir) }, () => {
+  vm.runInContext(fs.readFileSync(path.join(tmDir, "js/storage.js"), "utf8"), sandbox);
+  vm.runInContext(fs.readFileSync(path.join(tmDir, "antigram_library/library_bundle.js"), "utf8"), sandbox);
+  const lib = sandbox.ANTIGRAM_LIBRARY_BUNDLE.files.map(f => sandbox.TM.Storage.parseImportedLotFile(f.csv, path.basename(f.path)).lot);
+  const settings = sandbox.TM.Config.buildDefaultSettings();
+  const loadCase = (name) => JSON.parse(fs.readFileSync(path.join(devCasesDir, name), "utf8"));
+  const runWithCase = (name) => {
+    const payload = loadCase(name);
+    const snapLots = Object.values(payload.lotSnapshots || {}).filter(Boolean).map(l => sandbox.TM.Storage.normalizeLotRecord(l));
+    const merged = [...lib, ...snapLots.filter(s => !lib.some(l => l.id === s.id))];
+    return CE.runInvestigation(payload.caseState, merged, settings);
+  };
+
+  const doe = runWithCase("doe_john_anti_k.json");
+  assert.equal(doe.screenStatus, "positive");
+  assert.deepEqual([...doe.suspected], ["K"]);
+
+  const chen = runWithCase("chen_david_anti_e_fya_transfused_tube.json");
+  assert.equal(chen.screenStatus, "positive");
+  assert.deepEqual([...chen.suspected].sort(), ["E", "Fya"]);
+
+  const kim = runWithCase("kim_baby_neonate_weak_d_pos_dat_igg.json");
+  assert.equal(kim.aboRhResult.weakDStatus, "positive");
+  assert.equal(kim.aboRhResult.overallLabel, "A Pos (Weak D)");
+  assert.equal(kim.datResult.overallStatus, "positive_igg");
+
+  const garcia = runWithCase("garcia_elena_neg_screen_is_xm.json");
+  assert.equal(garcia.screenStatus, "negative");
+  assert.equal(garcia.crossmatchResult.isEligible, true);
+
+  const patel = runWithCase("patel_priya_warm_auto_pos_dat.json");
+  assert.equal(patel.screenStatus, "positive");
+  assert.deepEqual([...patel.suspected], ["k"]);
+  assert.equal(patel.datResult.overallStatus, "positive_both");
 });
