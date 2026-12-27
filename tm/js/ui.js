@@ -541,42 +541,6 @@
       applyField("ptTs", "ptTsError", errs.ptTs || "");
       applyField("ptTestDate", "ptTestDateError", errs.ptTestDate || "");
     },
-    showFieldErrorPopover(anchorEl, isFocused = false) {
-      const pop = $("fieldErrorPopover");
-      if (!pop || !anchorEl || !anchorEl.dataset?.fieldError) { UI.hideFieldErrorPopover(true); return; }
-      const sev = anchorEl.dataset.fieldErrorSev || "ERROR";
-      const loc = anchorEl.dataset.fieldErrorLoc || (sev === "ERROR" ? "Invalid Entry" : "Clinical Warning");
-      const msg = anchorEl.dataset.fieldError;
-      Store.ui.popoverAnchorEl = anchorEl;
-      Store.ui.popoverFocused = Boolean(isFocused);
-      pop.className = `field-error-popover no-print ${sev === "WARNING" ? "is-warning" : "is-error"}`;
-      pop.innerHTML = `<span class="field-error-popover-icon" aria-hidden="true">${sev === "WARNING" ? "⚠" : "✕"}</span><span class="field-error-popover-body"><span class="field-error-popover-title">${esc(loc)}</span>${esc(msg)}</span>`;
-      if (isFocused) anchorEl.setAttribute("aria-describedby", "fieldErrorPopover");
-      UI.repositionFieldErrorPopover();
-    },
-    repositionFieldErrorPopover() {
-      const pop = $("fieldErrorPopover"), anchor = Store.ui.popoverAnchorEl;
-      if (!pop || pop.classList.contains("hidden") || !anchor || !anchor.isConnected) return;
-      const rect = anchor.getBoundingClientRect();
-      if (rect.width === 0 && rect.height === 0) { UI.hideFieldErrorPopover(true); return; }
-      const popRect = pop.getBoundingClientRect();
-      const stickyTop = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--header-height")) || 62;
-      const spaceAbove = rect.top - stickyTop;
-      const top = spaceAbove >= popRect.height + 10 ? rect.top - popRect.height - 8 : Math.min(window.innerHeight - popRect.height - 8, rect.bottom + 8);
-      const centeredLeft = rect.left + rect.width / 2 - popRect.width / 2;
-      const left = Math.max(12, Math.min(window.innerWidth - popRect.width - 12, centeredLeft));
-      pop.style.top = `${Math.max(8, top)}px`;
-      pop.style.left = `${left}px`;
-    },
-    hideFieldErrorPopover() {
-      const pop = $("fieldErrorPopover");
-      if (Store.ui.popoverAnchorEl?.getAttribute?.("aria-describedby") === "fieldErrorPopover") {
-        Store.ui.popoverAnchorEl.removeAttribute("aria-describedby");
-      }
-      Store.ui.popoverAnchorEl = null;
-      Store.ui.popoverFocused = false;
-      if (pop) pop.classList.add("hidden");
-    },
     syncInlineFieldErrors(res) {
       const rxnMap = new Map(), focusMap = new Map();
       const putBest = (map, key, issue) => {
@@ -600,14 +564,8 @@
 
       const applyState = (el, issue, hasVisualErr) => {
         const hasVal = String(el.value || "").trim() !== "";
-        // Only surface inline popovers/warning tints for genuine ERRORs or WARNINGs on entered values
-        // (never spam hover popovers or yellow tints on blank fields still awaiting entry)
         const showIssue = Boolean(issue && (issue.severity === "ERROR" || hasVal));
         if (showIssue) {
-          el.dataset.fieldError = issue.message;
-          el.dataset.fieldErrorSev = issue.severity;
-          el.dataset.fieldErrorLoc = issue.location || (issue.severity === "ERROR" ? "Invalid Entry" : "Warning");
-          el.removeAttribute("title");
           if (issue.severity === "ERROR") el.setAttribute("aria-invalid", "true");
           else if (!hasVisualErr) el.removeAttribute("aria-invalid");
           if (el.classList.contains("rxn-input")) {
@@ -616,22 +574,12 @@
             el.classList.toggle("is-invalid", issue.severity === "ERROR");
           }
         } else if (hasVisualErr) {
-          const fallbackMsg = "Invalid reaction grade, missing required phase, or Check Cells < 2+. Use 0, Wk, M+, 1+, 2+, 3+, 4+, mf, H, or /.";
-          el.dataset.fieldError = fallbackMsg;
-          el.dataset.fieldErrorSev = "ERROR";
-          el.dataset.fieldErrorLoc = "Invalid Reaction";
-          el.removeAttribute("title");
           el.setAttribute("aria-invalid", "true");
         } else {
-          delete el.dataset.fieldError;
-          delete el.dataset.fieldErrorSev;
-          delete el.dataset.fieldErrorLoc;
           if (el.classList.contains("rxn-input")) {
             el.classList.remove("rxn-warn");
-            el.removeAttribute("title");
           } else {
             el.classList.remove("is-invalid");
-            el.removeAttribute("title");
           }
           el.removeAttribute("aria-invalid");
         }
@@ -646,17 +594,6 @@
         const issue = focusMap.get(el.dataset.focusKey) || null;
         applyState(el, issue, false);
       });
-
-      const active = document.activeElement;
-      if (active && active.dataset?.fieldError && (active.classList.contains("rxn-input") || active.hasAttribute("data-focus-key"))) {
-        UI.showFieldErrorPopover(active, true);
-      } else if (Store.ui.popoverAnchorEl) {
-        if (Store.ui.popoverAnchorEl.isConnected && Store.ui.popoverAnchorEl.dataset?.fieldError) {
-          UI.showFieldErrorPopover(Store.ui.popoverAnchorEl, Store.ui.popoverFocused);
-        } else {
-          UI.hideFieldErrorPopover(true);
-        }
-      }
     },
     syncCasePersistenceIndicator() {
       const badge = $("casePersistenceBadge"), note = $("casePersistenceNote");
@@ -3127,7 +3064,6 @@
       el._toastTimer = setTimeout(dismiss, 3600);
     },
     switchTab(tabName) {
-      UI.hideFieldErrorPopover(true);
       const prev = Store.ui.activeTab || "type-screen";
       if (prev !== tabName) Store.ui.tabScrollY[prev] = window.scrollY;
       Store.ui.activeTab = tabName;

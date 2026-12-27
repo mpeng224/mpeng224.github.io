@@ -53,7 +53,6 @@
       stickyRaf = window.requestAnimationFrame(() => {
         stickyRaf = null;
         UI.syncStickySummaryVisibility();
-        UI.repositionFieldErrorPopover();
       });
     };
     window.addEventListener("scroll", scheduleStickySync, { passive: true });
@@ -82,7 +81,6 @@
       const openModals = $$(".modal-backdrop.open");
       if (openModals.length === 0) {
         if (e.key === "Escape") {
-          UI.hideFieldErrorPopover(true);
           const d = $("stickyValidationDrawer");
           if (d && !d.classList.contains("collapsed")) { e.preventDefault(); UI.setStickyValidationExpanded(false); }
         }
@@ -325,22 +323,17 @@
         if (inp) {
           Store.ui.activeFieldFocus = null;
           Store.ui.activeReactionTarget = captureFocus(inp);
-          if (inp.dataset.fieldError) UI.showFieldErrorPopover(inp, true);
-          else UI.hideFieldErrorPopover();
           return;
         }
         const meta = e.target.closest("[data-focus-key]");
         if (meta) {
           Store.ui.activeFieldFocus = captureFocus(meta, meta.dataset.focusKey);
-          if (meta.dataset.fieldError) UI.showFieldErrorPopover(meta, true);
-          else UI.hideFieldErrorPopover();
         }
       });
       tabEl.addEventListener("focusout", e => {
         if (Store.ui.isRenderingInvestigation) return;
         const leftRxn = e.target?.closest?.(".rxn-input");
         if (leftRxn) {
-          if (!e.relatedTarget?.closest?.("[data-field-error]")) UI.hideFieldErrorPopover();
           const phLow = String(leftRxn.dataset.phase || "").toLowerCase();
           const isConditional = leftRxn.dataset.scope === "dat" || leftRxn.dataset.scope === "weakd" || Config.NON_REACTION_PHASES.has(phLow);
           if (isConditional && !leftRxn.value.trim()) {
@@ -352,19 +345,6 @@
         }
         if (!e.target?.closest?.("[data-focus-key]")) return;
         if (!e.relatedTarget?.closest?.("[data-focus-key]")) Store.ui.activeFieldFocus = null;
-        if (!e.relatedTarget?.closest?.("[data-field-error]")) UI.hideFieldErrorPopover();
-      });
-      tabEl.addEventListener("mouseover", e => {
-        const errEl = e.target.closest(".rxn-input[data-field-error], [data-focus-key][data-field-error]");
-        if (errEl) UI.showFieldErrorPopover(errEl, false);
-      });
-      tabEl.addEventListener("mouseout", e => {
-        const errEl = e.target.closest(".rxn-input[data-field-error], [data-focus-key][data-field-error]");
-        if (!errEl) return;
-        if (e.relatedTarget && errEl.contains(e.relatedTarget)) return;
-        const active = document.activeElement;
-        if (active && active.dataset?.fieldError) UI.showFieldErrorPopover(active, true);
-        else UI.hideFieldErrorPopover();
       });
       tabEl.addEventListener("input", e => {
         const inp = e.target.closest(".rxn-input"); if (!inp) return;
