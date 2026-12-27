@@ -77,11 +77,10 @@ You can open `index.html` either directly from disk or over a local web server:
 - **Reagent Library (Antigram Library):** Collapsible section for managing saved Panels, Screens, and Selected Cells lots — startup auto-import from `antigram_library/`, search/filter/sort, expandable antigram previews, inline/new lot matrix editor, CSV/JSON import & export, and **Reload Library Folder**. Changes to the library save immediately.
 - **System & Storage (Browser Storage & Cache):** **Clear Cache** erases saved browser settings and library modifications, then reloads all CSV lots fresh from `antigram_library/`.
 
-### Case Export, Import, Print & Demo Case
+### Case Export, Import & Print
 - **Print / Save PDF:** Dedicated print layout for clinical documentation.
 - **Export CSV:** Downloads a plain-text CSV worksheet summarizing patient demographics, ABO/Rh, screen, panel, selected cells, interpretation, phenotyping, crossmatch, and DAT results.
-- **Export / Import Case JSON:** Saves and restores full case state (including lot snapshots and custom exclusion settings).
-- **Load Demo Case:** Populates a complete sample `O Pos` / `Anti-K` workup dynamically using loaded `0.8% Screen - Set 01` (`8SR2701`), `0.8% Panel A - Set 01` (`8PA2701`), 2 Selected Cells from `0.8% Panel B - Set 01` (`8PB2701`, ruling out `Jsb`), and `3-5% Screen - Set 01` (`3SR2701`) QC controls from `antigram_library/`.
+- **Export / Import Case JSON:** Saves and restores full case state (including lot snapshots and custom exclusion settings). You can also drag and drop a `.json` case file anywhere onto the workbench window to import it.
 
 ---
 

@@ -110,21 +110,21 @@
   }
 
   function bindCaseHeaderEvents() {
-    $("btnLoadDemo").addEventListener("click", () => {
-      const exec = async () => {
-        const res = await Actions.loadDemoCase();
-        if (!res.ok) { UI.showToast(res.message, "warn"); return; }
-        if (Store.ui.activeTab === "settings") UI.switchTab("type-screen");
-        UI.renderLibraryTable();
-        UI.renderSettingsTab();
-        UI.renderAll();
-        if (!res.libSaved) UI.showToast("Loaded Demo Case, but library lot(s) could not be saved to browser storage.", "warn");
-        else UI.showToast(`Loaded John Doe Demo Case (Screen ${res.screenLotNumber}, Panel ${res.panelLotNumber}, Anti-K Phenotyping & 2 LISS Crossmatch Units).`, "ok");
-      };
-      if (Actions.hasUnsavedCaseData()) {
-        UI.openConfirm("Load Demo Case?", "You have active case data entered. Loading the John Doe Demo Case will replace all current patient details, ABO/Rh typing, Screen/Panel reactions, Selected Cells, phenotypes, crossmatch units, and DAT results. Your customized library lots will not be overwritten.", exec, { confirmText: "Replace & Load Demo", confirmClass: "btn-danger" });
-      } else exec();
-    });
+    const importCaseJsonText = text => {
+      try {
+        const parsed = JSON.parse(text);
+        if (!isPlainObj(parsed?.caseState) || !isPlainObj(parsed.caseState.patient)) throw new Error("Invalid case JSON format.");
+        const run = () => {
+          try {
+            if (Store.ui.activeTab === "settings") UI.switchTab("type-screen");
+            Actions.importCasePayload(parsed);
+          } catch (err) { UI.showToast(`Case import failed: ${err.message}`, "err"); }
+        };
+        if (Actions.hasUnsavedCaseData()) {
+          UI.openConfirm("Replace Current Case With Imported JSON?", "You have active case data entered. Importing this case file will replace all current patient details, ABO/Rh typing, reactions, Selected Cells, phenotypes, crossmatch units, and DAT results.", run, { confirmText: "Replace & Import", confirmClass: "btn-danger" });
+        } else run();
+      } catch (err) { UI.showToast(`Case import failed: ${err.message}`, "err"); }
+    };
 
     [["ptName", "name"], ["ptMrn", "mrn"], ["ptDob", "dob"], ["ptCollDate", "collectionDate"], ["ptTestDate", "testingDate"], ["ptTech", "techInitials"]].forEach(([id, key]) => {
       $(id)?.addEventListener("input", e => { Actions.setPatientField(key, e.target.value); UI.renderValidationOnly(); });
@@ -157,16 +157,49 @@
       UI.showToast("Exported case + lot snapshots to JSON.", "ok");
     });
     $("btnImportCase").addEventListener("click", () => $("fileImportCase").click());
-    bindFileReader($("fileImportCase"), text => {
-      try {
-        const parsed = JSON.parse(text);
-        if (!isPlainObj(parsed?.caseState) || !isPlainObj(parsed.caseState.patient)) throw new Error("Invalid case JSON format.");
-        const run = () => { try { Actions.importCasePayload(parsed); } catch (err) { UI.showToast(`Case import failed: ${err.message}`, "err"); } };
-        if (Actions.hasUnsavedCaseData()) {
-          UI.openConfirm("Replace Current Case With Imported JSON?", "You have active case data entered. Importing this case file will replace all current patient details, ABO/Rh typing, reactions, Selected Cells, phenotypes, crossmatch units, and DAT results.", run, { confirmText: "Replace & Import", confirmClass: "btn-danger" });
-        } else run();
-      } catch (err) { UI.showToast(`Case import failed: ${err.message}`, "err"); }
+    bindFileReader($("fileImportCase"), importCaseJsonText);
+
+    const dropOverlay = $("caseDropOverlay");
+    const isFileDrag = e => Array.from(e.dataTransfer?.types || []).includes("Files");
+    const hasOpenModal = () => $$(".modal-backdrop.open").length > 0;
+    let dragDepth = 0;
+    const hideDropOverlay = () => { dragDepth = 0; dropOverlay?.classList.add("hidden"); };
+    const showDropOverlay = () => { if (!hasOpenModal()) dropOverlay?.classList.remove("hidden"); };
+
+    window.addEventListener("dragenter", e => {
+      if (!isFileDrag(e)) return;
+      e.preventDefault();
+      dragDepth++;
+      showDropOverlay();
     });
+    window.addEventListener("dragover", e => {
+      if (!isFileDrag(e)) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = hasOpenModal() ? "none" : "copy";
+    });
+    window.addEventListener("dragleave", e => {
+      if (!isFileDrag(e)) return;
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) hideDropOverlay();
+    });
+    window.addEventListener("drop", e => {
+      if (!isFileDrag(e)) return;
+      e.preventDefault();
+      hideDropOverlay();
+      if (hasOpenModal()) { UI.showToast("Close the open dialog before dropping a Case JSON file.", "warn"); return; }
+      const files = Array.from(e.dataTransfer?.files || []);
+      const file = files[0];
+      if (files.length !== 1 || !file || (!/\.json$/i.test(file.name) && file.type !== "application/json")) {
+        UI.showToast("Drop a single workbench Case JSON (.json) file to import.", "warn");
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => importCaseJsonText(String(reader.result || ""));
+      reader.onerror = () => UI.showToast(`Failed to read file "${file.name}".`, "err");
+      reader.readAsText(file);
+    });
+    window.addEventListener("dragend", hideDropOverlay);
+    window.addEventListener("blur", hideDropOverlay);
     $("btnClearCase").addEventListener("click", () => {
       if (!Actions.hasUnsavedCaseData()) { UI.showToast("Case is already empty.", "info"); return; }
       UI.openConfirm("Clear Current Case?", "Clear all patient details, ABO/Rh & Weak D typing, Screen/Panel/AC reactions, Selected Cells, phenotypes, crossmatch units, and DAT results?", () => {

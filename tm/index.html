@@ -29,9 +29,6 @@
       <button class="nav-tab" data-tab="settings">Settings<span id="settingsNavBadge" class="nav-dot hidden"
           title=""></span></button>
     </nav>
-    <div class="header-actions">
-      <button class="btn btn-demo" id="btnLoadDemo" title="Load John Doe Anti-K Demo Case">Load Demo Case</button>
-    </div>
   </header>
 
   <!-- Sticky Patient Demographics & Data Validation Summary Bar -->
@@ -608,6 +605,12 @@
     </div>
   </div>
 
+  <div id="caseDropOverlay" class="case-drop-overlay hidden no-print" aria-hidden="true">
+    <div class="case-drop-card">
+      <div class="case-drop-title">Drop Case JSON to Import</div>
+      <div class="case-drop-sub">Release a workbench <code>.json</code> case file anywhere to load it</div>
+    </div>
+  </div>
   <div id="fieldErrorPopover" class="field-error-popover hidden no-print" role="status" aria-live="polite"></div>
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
