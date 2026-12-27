@@ -38,12 +38,12 @@ You can open `index.html` either directly from disk or over a local web server:
     ├── manifest.json                  # File index for HTTP/HTTPS live CSV startup loading
     ├── library_bundle.js              # Bundled CSV payload for file:// & offline startup loading
     ├── build_library_index.py         # Rebuilds manifest.json & library_bundle.js from *.csv
-    ├── screen_0.8/                    # 10 × 0.8% 2-cell Screens (8SR2701–8SR2710)
-    ├── screen_3-5/                    # 10 × 3-5% 3-cell Screens (3SR2701–3SR2710)
-    ├── panel_0.8/                     # 10 × 0.8% 11-cell Panel A (8PA2701–8PA2710)
-    ├── panel_3-5/                     # 10 × 3-5% 11-cell Panel A (3PA2701–3PA2710)
-    ├── selected_cells_0.8/            # 10 × 0.8% 11-cell Panel B (8PB2701–8PB2710, paired with Panel A)
-    └── selected_cells_3-5/            # 10 × 3-5% 11-cell Panel B (3PB2701–3PB2710, paired with Panel A)
+    ├── screen_0.8/                    # 10 × 0.8% 2-cell Screens (8SR2701-8SR2710)
+    ├── screen_3-5/                    # 10 × 3-5% 3-cell Screens (3SR2701-3SR2710)
+    ├── panel_0.8/                     # 10 × 0.8% 11-cell Panel A (8PA2701-8PA2710)
+    ├── panel_3-5/                     # 10 × 3-5% 11-cell Panel A (3PA2701-3PA2710)
+    ├── selected_cells_0.8/            # 10 × 0.8% 11-cell Panel B (8PB2701-8PB2710, paired with Panel A)
+    └── selected_cells_3-5/            # 10 × 3-5% 11-cell Panel B (3PB2701-3PB2710, paired with Panel A)
 ```
 
 ---

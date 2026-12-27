@@ -6,12 +6,12 @@ This directory contains **60 realistic reagent red blood cell (rRBC) antigram CS
 
 | Folder | Type (`# Type`) | Concentration (`# Concentration`) | Cells / Lot | Lots | Lot Range |
 | :--- | :--- | :--- | :---: | :---: | :--- |
-| `screen_0.8/` | `Screen` | `0.8%` | 2 | 10 | `8SR2701` – `8SR2710` |
-| `screen_3-5/` | `Screen` | `3-5%` | 3 | 10 | `3SR2701` – `3SR2710` |
-| `panel_0.8/` | `Panel` | `0.8%` | 11 | 10 | `8PA2701` – `8PA2710` |
-| `panel_3-5/` | `Panel` | `3-5%` | 11 | 10 | `3PA2701` – `3PA2710` |
-| `selected_cells_0.8/` | `Selected Cells` | `0.8%` | 11 | 10 | `8PB2701` – `8PB2710` |
-| `selected_cells_3-5/` | `Selected Cells` | `3-5%` | 11 | 10 | `3PB2701` – `3PB2710` |
+| `screen_0.8/` | `Screen` | `0.8%` | 2 | 10 | `8SR2701` - `8SR2710` |
+| `screen_3-5/` | `Screen` | `3-5%` | 3 | 10 | `3SR2701` - `3SR2710` |
+| `panel_0.8/` | `Panel` | `0.8%` | 11 | 10 | `8PA2701` - `8PA2710` |
+| `panel_3-5/` | `Panel` | `3-5%` | 11 | 10 | `3PA2701` - `3PA2710` |
+| `selected_cells_0.8/` | `Selected Cells` | `0.8%` | 11 | 10 | `8PB2701` - `8PB2710` |
+| `selected_cells_3-5/` | `Selected Cells` | `3-5%` | 11 | 10 | `3PB2701` - `3PB2710` |
 
 **Total:** 60 CSV files, 490 globally unique Group O donor cells.
 
@@ -54,7 +54,7 @@ Format: **`[C][TT][YY][NN]`** (7-character alphanumeric code, modeled on commerc
 
 ### 3. File Naming & Donor IDs
 - **CSV Filename:** `<LotNumber>_antigram.csv` (e.g., `8PA2701_antigram.csv`, `3PB2707_antigram.csv`), matching `index.html`'s exact `Storage.exportLotToCsv()` download filename.
-- **Donor IDs:** 6-digit numeric donor identifiers partitioned by category/concentration (`510xxx`–`519xxx` for 0.8% Screens, `530xxx`–`539xxx` for 3-5% Screens, `610xxx`–`619xxx` for 0.8% Panel A, `630xxx`–`639xxx` for 3-5% Panel A, `710xxx`–`719xxx` for 0.8% Panel B, `730xxx`–`739xxx` for 3-5% Panel B) — 100% unique across all 490 cells so no cell is ever skipped by donor deduplication when combining Screen + Panel A + Panel B.
+- **Donor IDs:** 6-digit numeric donor identifiers partitioned by category/concentration (`510xxx`-`519xxx` for 0.8% Screens, `530xxx`-`539xxx` for 3-5% Screens, `610xxx`-`619xxx` for 0.8% Panel A, `630xxx`-`639xxx` for 3-5% Panel A, `710xxx`-`719xxx` for 0.8% Panel B, `730xxx`-`739xxx` for 3-5% Panel B) — 100% unique across all 490 cells so no cell is ever skipped by donor deduplication when combining Screen + Panel A + Panel B.
 
 ---
 
@@ -81,7 +81,7 @@ Every file is encoded as **plain UTF-8** (no BOM, `\n` line endings) with **bare
    - **0.8% Screen (2 cells) & 3-5% Screen (3 cells):** Realistic `Jsa = /` (untested), Selectogen/Surgiscreen Rh skeletons (`R1R1`/`R1wR1` + `R2R2`, plus `rr` for 3-5%), and homozygous expression across core dosage antigens.
    - **Panel A (11 cells):** Commercial primary panel architecture (`R1wR1`, `R1R1`, `R2R2`, `Ror`, `r'r`, `r''r`, `rr`) with pairwise-distinct common-antigen columns, D-negative sub-panel homozygosity, a realistic mix of 2×`R2R2` (7/10 sets) and classic 4×`rr` / 1×`R2R2` layouts (3/10 sets), and **untested `Jsa` (`/`)** across routine cells (with selective `Jsa+` on African-descent `Ror` on 3/10 sets and at most one `Jsa=0` cell on 2/10 sets) — leaving `Jsb` unexcluded on Panel A alone to naturally prompt Selected Cells.
    - **Panel B (11 cells, Selected Cells) — Explicitly Paired with Panel A (`Set N ↔ Set N`):**
-     - **Thoroughly tested `Jsa` (`0` on 10–11 cells, `+` on African-descent `Ror`/`RoRo` on complementary sets)** so `Jsb` (`Js(a-b+)`) is cleanly excludable under the unchanged `2 Homo` rule regardless of the patient's antibody profile.
+     - **Thoroughly tested `Jsa` (`0` on 10-11 cells, `+` on African-descent `Ror`/`RoRo` on complementary sets)** so `Jsb` (`Js(a-b+)`) is cleanly excludable under the unchanged `2 Homo` rule regardless of the patient's antibody profile.
      - **Full Rule of 3 (`≥ 3+` and `≥ 3-`)** across `Panel A + Panel B` for all 19 common clinically significant antigens (including `e`, `s`, `E`, `K`, `c`, `C`, `Lea`, `P1`, `Xga`).
      - **Zero remaining CROs** across `Panel A + Panel B` for all 15 common/moderate single antibodies (`C, E, f, K, Fya, Fyb, Jka, Jkb, S, M, N, Lea, Leb, P1, Xga`), all non-Rh CROs under `Anti-D`, and major double-antibody mixtures (`Anti-E + Anti-K`, `Anti-Fya + Anti-K`, `Anti-Jka + Anti-K`, `Anti-E + Anti-Fya`, `Anti-D + Anti-C`, `Anti-D + Anti-E`).
      - **Strategic resolving cells** on every Panel B: `r'r'` (D-negative homozygous `C+`), `r''r''` (D-negative homozygous `E+`), 2× `R2R2` + `RzR2` (4 homozygous `E` / `e-` cells per Panel B), rare `K+k-` (Cellano-negative), `Ror`/`RoRo` `Fy(a-b-)`, `R1R2` (`c+e+ f-` on even sets), `NS/NS` (`M-N+ S+s-`), and complementary low-frequency antigens (`V`, `Kpa`, `Jsa`, `Lua`) covering whatever its paired Panel A lacks.

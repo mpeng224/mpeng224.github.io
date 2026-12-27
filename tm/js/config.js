@@ -79,19 +79,19 @@
     METHOD_PHASES: { "GEL IAT": ["GEL"], "LISS Tube": ["37°C", "AHG", "CC"], "Saline (SIAT)": ["37°C", "AHG", "CC"], "PEG Tube": ["AHG", "CC"] },
     SCREEN_METHOD_INFO: {
       "GEL IAT": {
-        ref: "50 µL 0.8% screen cells • 25 µL plasma • 15–45 min @ 37°C • 10 min gel spin • Positive if true agglutination in any well",
+        ref: "50 µL 0.8% screen cells • 25 µL plasma • 15-45 min @ 37°C • 10 min gel spin • Positive if true agglutination in any well",
         antigramMethod: "GEL IAT", antigramHeading: "GEL",
       },
       "LISS Tube": {
-        ref: "2 drops plasma • 1 drop 3–5% screen cells • 2 drops LISS • 10–15 min @ 37°C • Record H/macro at 37°C, micro (Wk) if AHG neg, CC ≥ 2+",
+        ref: "2 drops plasma • 1 drop 3-5% screen cells • 2 drops LISS • 10-15 min @ 37°C • Record H/macro at 37°C, micro (Wk) if AHG neg, CC ≥ 2+",
         antigramMethod: "LISS", antigramHeading: "LISS",
       },
       "Saline (SIAT)": {
-        ref: "4 drops plasma • 1 drop 3–5% screen cells • No potentiator • 30–60 min @ 37°C • Record H/macro at 37°C, micro (Wk/M+) if AHG neg, CC ≥ 2+",
+        ref: "4 drops plasma • 1 drop 3-5% screen cells • No potentiator • 30-60 min @ 37°C • Record H/macro at 37°C, micro (Wk/M+) if AHG neg, CC ≥ 2+",
         antigramMethod: "SIAT", antigramHeading: "SIAT",
       },
       "PEG Tube": {
-        ref: "2 drops plasma • 1 drop 3–5% screen cells • 2 drops PEG • 10–30 min @ 37°C • No 37°C spin • Micro (Wk) if AHG neg, CC ≥ 2+",
+        ref: "2 drops plasma • 1 drop 3-5% screen cells • 2 drops PEG • 10-30 min @ 37°C • No 37°C spin • Micro (Wk) if AHG neg, CC ≥ 2+",
         antigramMethod: "PEG", antigramHeading: "PEG",
       },
     },
@@ -103,25 +103,25 @@
         code: "IS",
         type: "IS",
         phases: ["I.S."],
-        ref: "2 drops plasma • 1 drop 3–5% donor cells • Spin 20 s • Grade macroscopically only (0, 1+, 2+, 3+, 4+, H) • Eligible ONLY if negative screen & no history of irregular antibodies",
+        ref: "2 drops plasma • 1 drop 3-5% donor cells • Spin 20 s • Grade macroscopically only (0, 1+, 2+, 3+, 4+, H) • Eligible ONLY if negative screen & no history of irregular antibodies",
       },
       "Saline (SIAT)": {
         code: "SIAT",
         type: "IAT",
         phases: ["37°C", "AHG", "CC"],
-        ref: "4 drops plasma • 1 drop 3–5% donor cells • No potentiator • 30–60 min @ 37°C • Spin 15 s (37°C macro/H) • Wash 4× • 2 drops Anti-IgG (macro + micro if neg) • CC ≥ 2+",
+        ref: "4 drops plasma • 1 drop 3-5% donor cells • No potentiator • 30-60 min @ 37°C • Spin 15 s (37°C macro/H) • Wash 4× • 2 drops Anti-IgG (macro + micro if neg) • CC ≥ 2+",
       },
       "LISS": {
         code: "LISS",
         type: "IAT",
         phases: ["37°C", "AHG", "CC"],
-        ref: "2 drops plasma • 1 drop 3–5% donor cells • 2 drops LISS • 10–15 min @ 37°C • Spin 15 s (37°C macro/H) • Wash 4× • 2 drops Anti-IgG (macro + micro if neg) • CC ≥ 2+",
+        ref: "2 drops plasma • 1 drop 3-5% donor cells • 2 drops LISS • 10-15 min @ 37°C • Spin 15 s (37°C macro/H) • Wash 4× • 2 drops Anti-IgG (macro + micro if neg) • CC ≥ 2+",
       },
       "PEG": {
         code: "PEG",
         type: "IAT",
         phases: ["AHG", "CC"],
-        ref: "2 drops plasma • 1 drop 3–5% donor cells • 2 drops PEG • 15 min @ 37°C • No 37°C spin • Wash 4× • 2 drops Anti-IgG (macro + micro if neg) • CC ≥ 2+",
+        ref: "2 drops plasma • 1 drop 3-5% donor cells • 2 drops PEG • 15 min @ 37°C • No 37°C spin • Wash 4× • 2 drops Anti-IgG (macro + micro if neg) • CC ≥ 2+",
       },
     },
     NON_REACTION_PHASES: new Set(["cc", "check", "check cells", "check_cells"]),

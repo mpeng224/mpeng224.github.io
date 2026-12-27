@@ -770,9 +770,9 @@
       if (aboB) {
         const [cls, txt] = abo.overallStatus === "valid" ? ["badge-ok", `ABO/Rh: ${abo.overallLabel}`]
           : abo.overallStatus === "legacy" ? ["badge-blue", `ABO/Rh: ${abo.effectiveAboRh} (Imported)`]
-          : abo.overallStatus === "error" ? ["badge-err", `ABO/Rh: ${abo.aboStatus === "discrepancy" ? "Discrepancy" : "Invalid"}`]
-          : abo.overallStatus === "pending" ? ["badge-warn", `ABO/Rh: ${abo.overallLabel}`]
-          : ["badge-neutral", "ABO/Rh: Pending"];
+            : abo.overallStatus === "error" ? ["badge-err", `ABO/Rh: ${abo.aboStatus === "discrepancy" ? "Discrepancy" : "Invalid"}`]
+              : abo.overallStatus === "pending" ? ["badge-warn", `ABO/Rh: ${abo.overallLabel}`]
+                : ["badge-neutral", "ABO/Rh: Pending"];
         aboB.className = `badge ${cls}`; aboB.textContent = txt;
       }
       const scrB = $("caseScreenBadge");
@@ -817,29 +817,29 @@
     getAboRhPresentations(abo) {
       const [aboCellCls, aboTitle, aboSub] = abo.aboStatus === "valid" ? ["is-ok", `Group ${abo.aboGroup}`, abo.aboNote]
         : abo.aboStatus === "discrepancy" ? ["is-err", "Discrepancy", "Do not report until resolved"]
-        : abo.aboStatus === "invalid" || abo.aboStatus === "incomplete" ? ["is-err", abo.aboStatus === "invalid" ? "Invalid Grade" : "Incomplete", abo.aboNote]
-        : ["", "Pending", "Enter forward & reverse"];
+          : abo.aboStatus === "invalid" || abo.aboStatus === "incomplete" ? ["is-err", abo.aboStatus === "invalid" ? "Invalid Grade" : "Incomplete", abo.aboNote]
+            : ["", "Pending", "Enter forward & reverse"];
 
       const [rhCellCls, rhTitle, rhSub] = (abo.finalRhStatus === "positive" || abo.finalRhStatus === "negative" || abo.finalRhStatus === "weak_d_pos" || abo.finalRhStatus === "weak_d_neg")
         ? ["is-ok", abo.finalRhLabel, abo.finalRhNote]
         : (abo.finalRhStatus === "weak_d_indicated" || abo.finalRhStatus === "pending_consult" || abo.finalRhStatus === "weak_d_pending")
-        ? ["is-warn", abo.finalRhLabel, abo.finalRhNote]
-        : (abo.finalRhStatus === "invalid" || abo.finalRhStatus === "incomplete" || abo.finalRhStatus === "weak_d_cc_missing")
-        ? ["is-err", abo.finalRhLabel, abo.finalRhNote]
-        : ["", "Pending", "Enter Anti-D & Control"];
+          ? ["is-warn", abo.finalRhLabel, abo.finalRhNote]
+          : (abo.finalRhStatus === "invalid" || abo.finalRhStatus === "incomplete" || abo.finalRhStatus === "weak_d_cc_missing")
+            ? ["is-err", abo.finalRhLabel, abo.finalRhNote]
+            : ["", "Pending", "Enter Anti-D & Control"];
 
       const [wdCellCls, wdBadgeCls, wdTitle, wdSub] = abo.weakDStatus === "positive" ? ["is-ok", "badge-ok", "Weak D Positive → Rh (D) Positive", abo.weakDNote]
         : abo.weakDStatus === "negative" ? ["is-ok", "badge-ok", "Weak D Negative → Rh (D) Negative", abo.weakDNote]
-        : abo.weakDStatus === "cc_missing" ? ["is-err", "badge-err", "Check Cells Required", abo.weakDNote]
-        : abo.weakDStatus === "invalid" || abo.weakDStatus === "incomplete" ? ["is-err", "badge-err", "Invalid — Repeat Both Tubes", abo.weakDNote]
-        : ["", "badge-neutral", "Awaiting Weak D IAT", abo.weakDNote || "Enter macroscopic IAT & CC ≥ 2+"];
+          : abo.weakDStatus === "cc_missing" ? ["is-err", "badge-err", "Check Cells Required", abo.weakDNote]
+            : abo.weakDStatus === "invalid" || abo.weakDStatus === "incomplete" ? ["is-err", "badge-err", "Invalid — Repeat Both Tubes", abo.weakDNote]
+              : ["", "badge-neutral", "Awaiting Weak D IAT", abo.weakDNote || "Enter macroscopic IAT & CC ≥ 2+"];
 
       const [wdIndCls, wdIndTxt] = abo.directRhStatus === "invalid" ? ["badge-err", "Direct Rh Control Positive — Invalid"]
         : abo.directRhStatus === "positive" ? ["badge-neutral", "Not Indicated (Direct Rh Positive)"]
-        : abo.weakDIndicated ? ["badge-warn", `Weak D Indicated (${Config.SPECIMEN_TYPES[abo.specimenType]})`]
-        : abo.directRhStatus === "pending_consult" ? ["badge-warn", "Consult Instructor First (Direct Anti-D < 2+)"]
-        : abo.directRhStatus === "negative" ? ["badge-neutral", "Not Routinely Indicated (Adult Patient)"]
-        : ["badge-neutral", "Indicated for Donors & Neonates if Direct Anti-D 0 or < 2+"];
+          : abo.weakDIndicated ? ["badge-warn", `Weak D Indicated (${Config.SPECIMEN_TYPES[abo.specimenType]})`]
+            : abo.directRhStatus === "pending_consult" ? ["badge-warn", "Consult Instructor First (Direct Anti-D < 2+)"]
+              : abo.directRhStatus === "negative" ? ["badge-neutral", "Not Routinely Indicated (Adult Patient)"]
+                : ["badge-neutral", "Indicated for Donors & Neonates if Direct Anti-D 0 or < 2+"];
 
       const callouts = [];
       if (abo.needsRtIncubationNote) {
@@ -869,9 +869,9 @@
       if (finB) {
         const [cls, txt] = abo.overallStatus === "valid" ? ["badge-ok", `Final: ${abo.overallLabel}`]
           : abo.overallStatus === "legacy" ? ["badge-blue", abo.overallLabel]
-          : abo.overallStatus === "error" ? ["badge-err", abo.overallLabel]
-          : abo.overallStatus === "pending" ? ["badge-warn", abo.overallLabel]
-          : ["badge-neutral", abo.overallLabel];
+            : abo.overallStatus === "error" ? ["badge-err", abo.overallLabel]
+              : abo.overallStatus === "pending" ? ["badge-warn", abo.overallLabel]
+                : ["badge-neutral", abo.overallLabel];
         finB.className = `badge ${cls}`; finB.textContent = txt;
       }
       const tubeGuide = $("aboTubeGuide");
@@ -1157,10 +1157,10 @@
         ${UI.buildScreenAntigramDocStripHtml(res)}
         <div class="antigram-scroll" data-scroll-id="ts-screen-preview">
           ${UI.buildAntigramTableHtml({
-            metaHeading: "Screen Cell Profile", rxnHeading: mInfo.antigramHeading,
-            antigens: res.panelLot ? res.antigens : res.screenLot.antigens, cells: res.screenCells, phases: res.screenPhases,
-            readOnly: true, markings: res.screenFollowup.markings, topMarks: UI.getFollowupTopMarks(res.screenFollowup.newlyRuledOut),
-          })}
+        metaHeading: "Screen Cell Profile", rxnHeading: mInfo.antigramHeading,
+        antigens: res.panelLot ? res.antigens : res.screenLot.antigens, cells: res.screenCells, phases: res.screenPhases,
+        readOnly: true, markings: res.screenFollowup.markings, topMarks: UI.getFollowupTopMarks(res.screenFollowup.newlyRuledOut),
+      })}
         </div>
       </div>`;
     },
@@ -1244,9 +1244,9 @@
 
       const [aboPillCls, aboPillTxt] = abo.overallStatus === "valid" ? ["badge-ok", abo.overallLabel]
         : abo.overallStatus === "legacy" ? ["badge-blue", `${abo.effectiveAboRh} (Imported)`]
-        : abo.overallStatus === "error" ? ["badge-err", abo.overallLabel]
-        : abo.overallStatus === "pending" ? ["badge-warn", abo.overallLabel]
-        : ["badge-neutral", "Pending"];
+          : abo.overallStatus === "error" ? ["badge-err", abo.overallLabel]
+            : abo.overallStatus === "pending" ? ["badge-warn", abo.overallLabel]
+              : ["badge-neutral", "Pending"];
 
       const fmtPair = (lbl, v) => `${lbl}: ${v || "—"}`;
       const fwdSummary = [fmtPair("-A", t.forward?.antiA), fmtPair("-B", t.forward?.antiB), t.forward?.antiAB ? fmtPair("-A,B", t.forward.antiAB) : ""].filter(Boolean).join(", ");
@@ -1285,10 +1285,10 @@
         ${UI.buildScreenAntigramDocStripHtml(res)}
         <div class="antigram-scroll" data-scroll-id="screen" id="screenAntigramContainer">
           ${UI.buildAntigramTableHtml({
-            metaHeading: "Screen Cell Profile", rxnHeading: mInfo.antigramHeading,
-            antigens: res.panelLot ? res.antigens : res.screenLot.antigens, cells: res.screenCells, phases: res.screenPhases,
-            readOnly: true, markings: res.screenFollowup.markings, topMarks: UI.getFollowupTopMarks(res.screenFollowup.newlyRuledOut),
-          })}
+        metaHeading: "Screen Cell Profile", rxnHeading: mInfo.antigramHeading,
+        antigens: res.panelLot ? res.antigens : res.screenLot.antigens, cells: res.screenCells, phases: res.screenPhases,
+        readOnly: true, markings: res.screenFollowup.markings, topMarks: UI.getFollowupTopMarks(res.screenFollowup.newlyRuledOut),
+      })}
         </div>
       </div>` : "";
 
@@ -1302,11 +1302,11 @@
             <div class="ts-inherit-kv">
               <div><strong>Specimen:</strong> ${esc(Config.SPECIMEN_TYPES[abo.specimenType] || "Adult Patient")}</div>
               ${abo.hasAnyEntry
-                ? `<div><strong>Forward:</strong> ${esc(fwdSummary)} &bull; <strong>Reverse:</strong> ${esc(revSummary)}</div>
+          ? `<div><strong>Forward:</strong> ${esc(fwdSummary)} &bull; <strong>Reverse:</strong> ${esc(revSummary)}</div>
                    <div><strong>Rh (D):</strong> ${esc(rhSummary)} (${esc(abo.finalRhLabel)})</div>${wdSummary}`
-                : abo.isLegacyFallback
-                ? `<div class="muted-note">Imported ABO/Rh (${esc(abo.effectiveAboRh)}) — enter typing reactions in Type &amp; Screen to verify.</div>`
-                : `<div class="muted-note">No ABO/Rh typing reactions entered in Type &amp; Screen yet.</div>`}
+          : abo.isLegacyFallback
+            ? `<div class="muted-note">Imported ABO/Rh (${esc(abo.effectiveAboRh)}) — enter typing reactions in Type &amp; Screen to verify.</div>`
+            : `<div class="muted-note">No ABO/Rh typing reactions entered in Type &amp; Screen yet.</div>`}
             </div>
           </div>
           <div class="ts-inherit-box">
@@ -1638,9 +1638,9 @@
               <div class="pheno-meta-field"><label>Testing Method</label><select data-pheno-meta="method" data-pheno-ag="${esc(ag)}">${Config.PHENO_METHODS.map(m => `<option value="${m}" ${pr.method === m ? "selected" : ""}>${m}${m === "IAT" ? " (CC Req)" : ""}</option>`).join("")}</select></div>
             </div>
             ${tubeLots.length ? `<div class="pheno-ctrl-toolbar no-print">
-              <span class="muted-note">Controls (3–5% cells, het Pos):</span>
+              <span class="muted-note">Controls (3-5% cells, het Pos):</span>
               <select data-pheno-autofill="${esc(ag)}" aria-label="Auto-fill positive and negative controls from 3-5% library">
-                <option value="">Auto-fill Controls from 3–5% Library…</option>
+                <option value="">Auto-fill Controls from 3-5% Library…</option>
                 ${tubeLots.map(l => `<option value="${esc(l.id)}">${esc(l.name)} — Lot ${esc(l.lotNumber)}</option>`).join("")}
               </select>
             </div>` : ""}
@@ -1743,14 +1743,14 @@
       const xm = res.crossmatchResult, abo = res.aboRhResult;
       const [eCls, eTxt] = xm.isEligible ? ["badge-ok", "Eligible for IS XM (or IAT)"]
         : xm.isIneligibleBlockers.length > 0 ? ["badge-warn", "IAT Crossmatch Required"]
-        : ["badge-neutral", "Awaiting Negative Screen"];
+          : ["badge-neutral", "Awaiting Negative Screen"];
       if (eligBadge) { eligBadge.className = `badge ${eCls}`; eligBadge.textContent = eTxt; }
 
       const [aboCls, aboTxt] = abo.overallStatus === "valid" ? ["badge-ok", abo.overallLabel]
         : abo.overallStatus === "legacy" ? ["badge-blue", `${abo.effectiveAboRh} (Imported)`]
-        : abo.overallStatus === "error" ? ["badge-err", abo.overallLabel]
-        : abo.overallStatus === "pending" ? ["badge-warn", abo.overallLabel]
-        : ["badge-neutral", "Pending"];
+          : abo.overallStatus === "error" ? ["badge-err", abo.overallLabel]
+            : abo.overallStatus === "pending" ? ["badge-warn", abo.overallLabel]
+              : ["badge-neutral", "Pending"];
       const [sCls] = SCREEN_STATUS_MAP[res.screenStatus] || SCREEN_STATUS_MAP.awaiting;
       const scrShort = res.screenStatus === "positive" ? "Positive" : res.screenStatus === "negative" ? "Negative"
         : res.screenStatus === "invalid" ? "Invalid" : res.screenStatus === "incomplete" ? "Incomplete" : "Pending";
@@ -1827,7 +1827,7 @@
       if ($("xmMethodRefBar")) {
         $("xmMethodRefBar").innerHTML = `
           <span><strong>${esc(xm.method)} Procedure:</strong> ${esc(xm.methodRef)}</span>
-          <span class="mono-bold" style="font-size:11.5px; color:var(--primary);">Tubes: 3–5% Susp = last 6 digits &bull; XM = ${esc(tsLabel)} / last 6 digits</span>`;
+          <span class="mono-bold" style="font-size:11.5px; color:var(--primary);">Tubes: 3-5% Susp = last 6 digits &bull; XM = ${esc(tsLabel)} / last 6 digits</span>`;
       }
       if ($("btnClearXmRxn")) {
         const hasXmRxns = Actions.hasCrossmatchReactions();
@@ -1949,53 +1949,53 @@
     getDatPresentations(datRes) {
       const [overallBadgeCls, heroCls] =
         datRes.overallStatus === "negative" ? ["badge-ok", "is-ok"]
-        : ["positive_igg", "positive_c3", "positive_both"].includes(datRes.overallStatus) ? ["badge-warn", "is-pos"]
-        : ["unable_to_report", "invalid", "discrepancy"].includes(datRes.overallStatus) ? ["badge-err", "is-err"]
-        : datRes.overallStatus === "pending" ? ["badge-warn", "is-warn"]
-        : ["badge-neutral", ""];
+          : ["positive_igg", "positive_c3", "positive_both"].includes(datRes.overallStatus) ? ["badge-warn", "is-pos"]
+            : ["unable_to_report", "invalid", "discrepancy"].includes(datRes.overallStatus) ? ["badge-err", "is-err"]
+              : datRes.overallStatus === "pending" ? ["badge-warn", "is-warn"]
+                : ["badge-neutral", ""];
 
       const [polyRowCls, polyBadge] =
         datRes.polyStatus === "positive_imm" ? ["row-positive", `<span class="badge badge-warn">Positive (Imm) — Diff DAT</span>`]
-        : datRes.polyStatus === "positive_5min" ? ["row-positive", `<span class="badge badge-warn">Positive (5 min) — Diff DAT</span>`]
-        : datRes.polyStatus === "negative" ? ["row-neg", `<span class="badge badge-ok">Negative (0)</span>`]
-        : datRes.polyStatus === "five_min_pending" ? ["row-warn", `<span class="badge badge-warn">5-Min RT Required</span>`]
-        : datRes.polyStatus === "cc_missing" ? ["row-invalid-cc", `<span class="badge badge-err">CC Required (≥ 2+)</span>`]
-        : datRes.polyStatus === "invalid_cc" ? ["row-invalid-cc", `<span class="badge badge-err">Invalid (CC &lt; 2+)</span>`]
-        : datRes.polyStatus === "invalid_grade" || datRes.polyStatus === "incomplete" ? ["row-invalid-cc", `<span class="badge badge-err">${datRes.polyStatus === "incomplete" ? "Incomplete" : "Invalid Grade"}</span>`]
-        : datRes.polyStatus === "saline_positive" ? ["row-invalid-cc", `<span class="badge badge-err">Unable to Report</span>`]
-        : ["", `<span class="muted-note">Pending</span>`];
+          : datRes.polyStatus === "positive_5min" ? ["row-positive", `<span class="badge badge-warn">Positive (5 min) — Diff DAT</span>`]
+            : datRes.polyStatus === "negative" ? ["row-neg", `<span class="badge badge-ok">Negative (0)</span>`]
+              : datRes.polyStatus === "five_min_pending" ? ["row-warn", `<span class="badge badge-warn">5-Min RT Required</span>`]
+                : datRes.polyStatus === "cc_missing" ? ["row-invalid-cc", `<span class="badge badge-err">CC Required (≥ 2+)</span>`]
+                  : datRes.polyStatus === "invalid_cc" ? ["row-invalid-cc", `<span class="badge badge-err">Invalid (CC &lt; 2+)</span>`]
+                    : datRes.polyStatus === "invalid_grade" || datRes.polyStatus === "incomplete" ? ["row-invalid-cc", `<span class="badge badge-err">${datRes.polyStatus === "incomplete" ? "Incomplete" : "Invalid Grade"}</span>`]
+                      : datRes.polyStatus === "saline_positive" ? ["row-invalid-cc", `<span class="badge badge-err">Unable to Report</span>`]
+                        : ["", `<span class="muted-note">Pending</span>`];
 
       const [salRowCls, salBadge] =
         datRes.salStatus === "positive" ? ["row-invalid-cc", `<span class="badge badge-err">POSITIVE — Unable to Report</span>`]
-        : datRes.salStatus === "negative" ? ["row-neg", `<span class="badge badge-ok">Negative (0)</span>`]
-        : datRes.salStatus === "five_min_pending" ? ["row-warn", `<span class="badge badge-warn">5-Min RT Required</span>`]
-        : datRes.salStatus === "invalid" || datRes.salStatus === "incomplete" ? ["row-invalid-cc", `<span class="badge badge-err">${datRes.salStatus === "incomplete" ? "Incomplete" : "Invalid Grade"}</span>`]
-        : ["", `<span class="muted-note">Pending</span>`];
+          : datRes.salStatus === "negative" ? ["row-neg", `<span class="badge badge-ok">Negative (0)</span>`]
+            : datRes.salStatus === "five_min_pending" ? ["row-warn", `<span class="badge badge-warn">5-Min RT Required</span>`]
+              : datRes.salStatus === "invalid" || datRes.salStatus === "incomplete" ? ["row-invalid-cc", `<span class="badge badge-err">${datRes.salStatus === "incomplete" ? "Incomplete" : "Invalid Grade"}</span>`]
+                : ["", `<span class="muted-note">Pending</span>`];
 
       const [iggRowCls, iggBadge] =
         datRes.iggStatus === "positive" ? ["row-positive", `<span class="badge badge-warn">Positive (IgG)</span>`]
-        : datRes.iggStatus === "negative" ? ["row-neg", `<span class="badge badge-ok">Negative (0)</span>`]
-        : datRes.iggStatus === "cc_missing" ? ["row-invalid-cc", `<span class="badge badge-err">CC Required (≥ 2+)</span>`]
-        : datRes.iggStatus === "invalid_cc" ? ["row-invalid-cc", `<span class="badge badge-err">Invalid (CC &lt; 2+)</span>`]
-        : datRes.iggStatus === "invalid" ? ["row-invalid-cc", `<span class="badge badge-err">Invalid Grade</span>`]
-        : ["", `<span class="muted-note">Pending</span>`];
+          : datRes.iggStatus === "negative" ? ["row-neg", `<span class="badge badge-ok">Negative (0)</span>`]
+            : datRes.iggStatus === "cc_missing" ? ["row-invalid-cc", `<span class="badge badge-err">CC Required (≥ 2+)</span>`]
+              : datRes.iggStatus === "invalid_cc" ? ["row-invalid-cc", `<span class="badge badge-err">Invalid (CC &lt; 2+)</span>`]
+                : datRes.iggStatus === "invalid" ? ["row-invalid-cc", `<span class="badge badge-err">Invalid Grade</span>`]
+                  : ["", `<span class="muted-note">Pending</span>`];
 
       const [c3RowCls, c3Badge] =
         datRes.c3Status === "positive_imm" ? ["row-positive", `<span class="badge badge-warn">Positive (Imm)</span>`]
-        : datRes.c3Status === "positive_5min" ? ["row-positive", `<span class="badge badge-warn">Positive (5 min)</span>`]
-        : datRes.c3Status === "negative" ? ["row-neg", `<span class="badge badge-ok">Negative (0)</span>`]
-        : datRes.c3Status === "five_min_pending" ? ["row-warn", `<span class="badge badge-warn">5-Min RT Required</span>`]
-        : datRes.c3Status === "cc_missing" ? ["row-invalid-cc", `<span class="badge badge-err">CC Required (≥ 2+)</span>`]
-        : datRes.c3Status === "invalid_cc" ? ["row-invalid-cc", `<span class="badge badge-err">Invalid (CC &lt; 2+)</span>`]
-        : datRes.c3Status === "invalid" ? ["row-invalid-cc", `<span class="badge badge-err">Invalid Grade</span>`]
-        : ["", `<span class="muted-note">Pending</span>`];
+          : datRes.c3Status === "positive_5min" ? ["row-positive", `<span class="badge badge-warn">Positive (5 min)</span>`]
+            : datRes.c3Status === "negative" ? ["row-neg", `<span class="badge badge-ok">Negative (0)</span>`]
+              : datRes.c3Status === "five_min_pending" ? ["row-warn", `<span class="badge badge-warn">5-Min RT Required</span>`]
+                : datRes.c3Status === "cc_missing" ? ["row-invalid-cc", `<span class="badge badge-err">CC Required (≥ 2+)</span>`]
+                  : datRes.c3Status === "invalid_cc" ? ["row-invalid-cc", `<span class="badge badge-err">Invalid (CC &lt; 2+)</span>`]
+                    : datRes.c3Status === "invalid" ? ["row-invalid-cc", `<span class="badge badge-err">Invalid Grade</span>`]
+                      : ["", `<span class="muted-note">Pending</span>`];
 
       const [diffIndCls, diffIndTxt] =
         datRes.salinePositive ? ["badge-err", "Not Indicated (Saline Control Positive)"]
-        : datRes.diffIndicated ? (["positive_igg", "positive_c3", "positive_both"].includes(datRes.overallStatus) ? ["badge-ok", `Complete — ${datRes.interpretation}`] : ["badge-warn", "Required — Positive Polyspecific DAT"])
-        : datRes.polyStatus === "negative" ? ["badge-neutral", "Not Indicated (Poly DAT Negative)"]
-        : datRes.diffActive ? ["badge-blue", "Active (Manual Override)"]
-        : ["badge-neutral", "Indicated if Poly AHG Positive"];
+          : datRes.diffIndicated ? (["positive_igg", "positive_c3", "positive_both"].includes(datRes.overallStatus) ? ["badge-ok", `Complete — ${datRes.interpretation}`] : ["badge-warn", "Required — Positive Polyspecific DAT"])
+            : datRes.polyStatus === "negative" ? ["badge-neutral", "Not Indicated (Poly DAT Negative)"]
+              : datRes.diffActive ? ["badge-blue", "Active (Manual Override)"]
+                : ["badge-neutral", "Indicated if Poly AHG Positive"];
 
       const polyFiveMinNa = datRes.polyStatus === "positive_imm" || (datRes.salinePositive && !datRes.polyFiveMinNeeded);
       const polyCcNa = datRes.polyStatus === "positive_imm" || datRes.polyStatus === "positive_5min" || datRes.salinePositive;
@@ -2288,27 +2288,27 @@
       const datRes = res.datResult, p = UI.getDatPresentations(datRes);
 
       const stepLi = (state, text) => {
-        const [cls, sym] = state === "done" ? ["is-done", "✓"] : state === "next" ? ["is-next", "!"] : state === "err" ? ["is-err", "✕"] : state === "skip" ? ["is-skip", "–"] : ["", "•"];
+        const [cls, sym] = state === "done" ? ["is-done", "✓"] : state === "next" ? ["is-next", "!"] : state === "err" ? ["is-err", "✕"] : state === "skip" ? ["is-skip", "-"] : ["", "•"];
         return `<li><span class="dat-step-dot ${cls}" aria-hidden="true">${sym}</span><span>${text}</span></li>`;
       };
       const immDone = datRes.hasAnyPoly && !["awaiting", "incomplete", "invalid_grade"].includes(datRes.polyStatus);
       const step1 = !datRes.hasAnyPoly ? "todo" : (datRes.polyStatus === "incomplete" || datRes.polyStatus === "invalid_grade") ? "err" : datRes.salinePositive ? "err" : "done";
       const step2 = datRes.polyStatus === "positive_imm" || (datRes.salinePositive && !datRes.polyFiveMinNeeded) ? "skip"
         : datRes.polyStatus === "five_min_pending" ? "next"
-        : datRes.polyFiveMinNeeded && datRes.polyStatus === "incomplete" ? "err"
-        : datRes.polyFiveMinNeeded ? (datRes.salinePositive ? "err" : "done") : "todo";
+          : datRes.polyFiveMinNeeded && datRes.polyStatus === "incomplete" ? "err"
+            : datRes.polyFiveMinNeeded ? (datRes.salinePositive ? "err" : "done") : "todo";
       const step3 = datRes.polyStatus === "negative" ? "done"
         : datRes.polyStatus === "cc_missing" ? "next"
-        : datRes.polyStatus === "invalid_cc" ? "err"
-        : (datRes.diffIndicated || datRes.salinePositive) ? "skip" : "todo";
+          : datRes.polyStatus === "invalid_cc" ? "err"
+            : (datRes.diffIndicated || datRes.salinePositive) ? "skip" : "todo";
       const step4 = !datRes.diffActive ? (datRes.polyStatus === "negative" || datRes.salinePositive ? "skip" : "todo")
         : (datRes.iggStatus === "positive" || datRes.iggStatus === "negative") ? "done"
-        : (datRes.iggStatus === "invalid_cc" || datRes.iggStatus === "invalid") ? "err"
-        : "next";
+          : (datRes.iggStatus === "invalid_cc" || datRes.iggStatus === "invalid") ? "err"
+            : "next";
       const step5 = !datRes.diffActive ? (datRes.polyStatus === "negative" || datRes.salinePositive ? "skip" : "todo")
         : (datRes.c3Status === "positive_imm" || datRes.c3Status === "positive_5min" || datRes.c3Status === "negative") ? "done"
-        : (datRes.c3Status === "invalid_cc" || datRes.c3Status === "invalid") ? "err"
-        : "next";
+          : (datRes.c3Status === "invalid_cc" || datRes.c3Status === "invalid") ? "err"
+            : "next";
 
       const isFinalized = ["negative", "positive_igg", "positive_c3", "positive_both", "unable_to_report"].includes(datRes.overallStatus);
       grid.innerHTML = `
@@ -2497,7 +2497,7 @@
             <div class="field"><label>Concentration</label><select class="ed-conc">${["0.8%", "3-5%"].map(c => `<option value="${c}" ${draft.concentration === c ? "selected" : ""}>${c}</option>`).join("")}</select></div>
             <div class="field"><label>Lot Number</label><input class="ed-lot" type="text" placeholder="e.g., 8PA2701" value="${esc(draft.lotNumber)}" /></div>
             <div class="field"><label>Expiration Date</label><input class="ed-exp" type="date" value="${esc(draft.expDate || "")}" /></div>
-            <div class="field"><label>Cell Rows (1–30)</label><input class="ed-row-count" type="number" min="1" max="30" value="${draft.cells.length}" /></div>
+            <div class="field"><label>Cell Rows (1-30)</label><input class="ed-row-count" type="number" min="1" max="30" value="${draft.cells.length}" /></div>
           </div>
           <div class="flex-between">
             <div class="flex-row" style="font-size:12.5px;"><strong>Optional Low-Freq Columns:</strong>${["Dia", "Wra", "Cob"].map(ag => `<label style="cursor:pointer;"><input type="checkbox" class="ed-extra-ag" value="${ag}" ${draft.antigens.includes(ag) ? "checked" : ""} /> ${UI.formatAntigenHtml(ag)}</label>`).join("")}</div>
@@ -3073,8 +3073,8 @@
       storageEl.innerHTML = `
         <div class="settings-group-heading">System &amp; Storage</div>
         ${settingsCard("cache", "Browser Storage &amp; Cache", "Reset local browser storage and restore factory defaults",
-          `<span class="badge badge-neutral">${Store.library.length} Library Lot${Store.library.length === 1 ? "" : "s"} &bull; ${savedAllDefault ? "SOP Defaults" : "Custom Policy"}</span>`,
-          `<div class="card-body"><div class="settings-cache-row">
+        `<span class="badge badge-neutral">${Store.library.length} Library Lot${Store.library.length === 1 ? "" : "s"} &bull; ${savedAllDefault ? "SOP Defaults" : "Custom Policy"}</span>`,
+        `<div class="card-body"><div class="settings-cache-row">
             <div class="muted-note">Clears all saved custom exclusion settings and custom/edited Antigram Library lots stored in this browser, reloads all CSV lots from antigram_library/, and resets the active case.</div>
             <button type="button" class="btn btn-danger" id="btnClearCache">Clear Cache</button>
           </div></div>`)}`;
