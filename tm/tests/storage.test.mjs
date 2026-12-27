@@ -191,7 +191,7 @@ test("importCasePayload normalizes missing/invalid fields and remaps unsafe dono
 
   const cs = sandbox.TM.Store.caseState;
   assert.equal(cs.patient.specimenType, "adult");
-  assert.equal(cs.patient.aboRh, "");
+  assert.equal("aboRh" in cs.patient, false);
   assert.equal(cs.screenMethod, "GEL IAT");
   assert.equal(cs.panelMethod, "GEL IAT");
   assert.equal(cs.crossmatch.method, "LISS");

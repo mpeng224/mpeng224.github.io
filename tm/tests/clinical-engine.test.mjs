@@ -113,7 +113,7 @@ test("Rule of 3 requires 3 Ag+ reactive cells and 3 Ag- non-reactive cells", () 
 
 test("Crossmatch compatibility checks ABO and IAT reactions", () => {
   const caseState = {
-    patient: { aboRh: "A Pos", transfusedLast3Mo: false },
+    patient: { transfusedLast3Mo: false },
     crossmatch: {
       method: "LISS",
       historyOfIrregularAb: false,
@@ -172,7 +172,7 @@ test("unified check-cell validation covers Weak D, Pheno IAT, XM IAT, and DAT", 
 
   const xmIssues = [];
   const xm = CE.evaluateCrossmatch({
-    patient: { aboRh: "O Pos", transfusedLast3Mo: false },
+    patient: { transfusedLast3Mo: false },
     crossmatch: { method: "LISS", historyOfIrregularAb: false },
     donorUnits: [
       { id: "u1", unitNumber: "U1", aboRh: "O Pos", reactions: { "37°C": "0", AHG: "0", CC: "1+" } },

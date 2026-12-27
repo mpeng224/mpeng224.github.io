@@ -59,11 +59,6 @@
     STORAGE_KEYS: { LIBRARY: "ab_workbench_library", LIBRARY_SEEDED: "ab_workbench_library_seeded", LIBRARY_VERSION: "ab_workbench_library_version", SETTINGS: "ab_workbench_settings" },
     EXTERNAL_LIBRARY_DIR: "antigram_library",
     EXTERNAL_LIBRARY_MANIFEST: "antigram_library/manifest.json",
-    LEGACY_REMOVED_LOTS: new Set([
-      "8RA444", "VS706", "8SC201", "3RA444", "3SS706", "3SC201",
-      ...Array.from({ length: 10 }, (_, i) => `8SL27${String(i + 1).padStart(2, "0")}`),
-      ...Array.from({ length: 10 }, (_, i) => `3SL27${String(i + 1).padStart(2, "0")}`),
-    ]),
     VALID_LOT_TYPES: new Set(["Panel", "Screen", "Selected Cells"]),
     VALID_CONCENTRATIONS: new Set(["0.8%", "3-5%"]),
     ALLELIC_PAIRS: { C: "c", c: "C", E: "e", e: "E", K: "k", k: "K", Kpa: "Kpb", Kpb: "Kpa", Jsa: "Jsb", Jsb: "Jsa", Fya: "Fyb", Fyb: "Fya", Jka: "Jkb", Jkb: "Jka", S: "s", s: "S", M: "N", N: "M", Lua: "Lub", Lub: "Lua" },

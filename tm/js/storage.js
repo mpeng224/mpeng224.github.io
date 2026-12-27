@@ -70,7 +70,7 @@
             const cleaned = parsed
               .filter(entry => isPlainObj(entry) && Array.isArray(entry.cells) && entry.cells.some(isPlainObj))
               .map(Storage.normalizeLotRecord)
-              .filter(l => l.cells.length > 0 && !Config.LEGACY_REMOVED_LOTS.has(l.lotNumber));
+              .filter(l => l.cells.length > 0);
             if (cleaned.length !== parsed.length) Storage.saveLibrary(cleaned);
             return cleaned;
           }
@@ -345,11 +345,11 @@
       const abo = res.aboRhResult, xm = res.crossmatchResult, dat = res.datResult;
       const payload = {
         title: Config.APP_TITLE, version: Config.APP_VERSION,
-        caseState: { ...caseState, patient: { ...caseState.patient, aboRh: abo.effectiveAboRh || "" }, phenotyping: cleanPheno, missingLotNotices: undefined },
+        caseState: { ...caseState, phenotyping: cleanPheno, missingLotNotices: undefined },
         lotSnapshots: { screenLot: res.screenLot ? Utils.deepClone(res.screenLot) : null, panelLot: res.panelLot ? Utils.deepClone(res.panelLot) : null },
         settings,
         summary: {
-          aboRh: { specimenType: abo.specimenType, aboGroup: abo.aboGroup, aboStatus: abo.aboStatus, rhFinal: abo.rhFinal, finalRhStatus: abo.finalRhStatus, weakDStatus: abo.weakDStatus, finalAboRh: abo.finalAboRh, effectiveAboRh: abo.effectiveAboRh, overallLabel: abo.overallLabel },
+          aboRh: { specimenType: abo.specimenType, aboGroup: abo.aboGroup, aboStatus: abo.aboStatus, rhFinal: abo.rhFinal, finalRhStatus: abo.finalRhStatus, weakDStatus: abo.weakDStatus, finalAboRh: abo.finalAboRh, overallLabel: abo.overallLabel },
           screenStatus: res.screenStatus, investigationIndicated: res.investigationIndicated,
           suspectedAntibodies: res.suspected.map(ag => CE.formatSuspectedAntibodyText(ag, Boolean(res.ro3[ag]?.met))),
           autocontrol: res.acReactions,

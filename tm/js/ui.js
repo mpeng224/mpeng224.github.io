@@ -188,7 +188,6 @@
   }
 
   const fmtAboBadge = (abo) => abo.overallStatus === "valid" ? ["badge-ok", abo.overallLabel]
-    : abo.overallStatus === "legacy" ? ["badge-blue", `${abo.effectiveAboRh} (Imported)`]
     : abo.overallStatus === "error" ? ["badge-err", abo.overallLabel]
     : abo.overallStatus === "pending" ? ["badge-warn", abo.overallLabel]
     : ["badge-neutral", "Pending"];
@@ -237,7 +236,7 @@
     hasAnyPatientDemo(p = Store.caseState?.patient || {}, aboRes = null) {
       const fields = [p.name, p.mrn, p.dob, p.tsNumber, p.collectionDate, p.testingDate, p.techInitials];
       return Boolean(fields.some(v => String(v || "").trim()) || p.transfusedLast3Mo
-        || (p.specimenType && p.specimenType !== "adult") || aboRes?.effectiveAboRh || aboRes?.hasAnyEntry || p.aboRh);
+        || (p.specimenType && p.specimenType !== "adult") || aboRes?.finalAboRh || aboRes?.hasAnyEntry);
     },
     buildSystemHeaderCells(antigens) {
       const agToSys = {}; Config.SYSTEM_GROUPS.forEach(g => g.antigens.forEach(a => { agToSys[a] = g.name; }));
@@ -396,8 +395,8 @@
     renderSummaryBarHtml(res, valModel) {
       const abo = res.aboRhResult, p = Store.caseState?.patient || {}, tr = v => String(v || "").trim();
       const name = tr(p.name), isDonor = p.specimenType === "donor", hasDemo = UI.hasAnyPatientDemo(p, abo);
-      const aboPill = abo.effectiveAboRh
-        ? [/\bNeg\b/i.test(abo.effectiveAboRh) ? "psb-abo-pill is-rh-neg" : "psb-abo-pill", abo.finalRhStatus === "weak_d_pos" ? `${abo.effectiveAboRh} (Wk D)` : abo.effectiveAboRh, ""]
+      const aboPill = abo.finalAboRh
+        ? [/\bNeg\b/i.test(abo.finalAboRh) ? "psb-abo-pill is-rh-neg" : "psb-abo-pill", abo.finalRhStatus === "weak_d_pos" ? `${abo.finalAboRh} (Wk D)` : abo.finalAboRh, ""]
         : abo.overallStatus === "error" ? ["psb-abo-pill is-error", abo.aboStatus === "discrepancy" ? "Discrepancy" : "Invalid", "⚠"]
         : abo.overallStatus === "pending" ? ["psb-abo-pill is-pending", abo.finalRhStatus === "weak_d_indicated" ? "Weak D Req" : "Pending", ""]
         : ["psb-abo-pill is-empty", "—", ""];
@@ -748,8 +747,6 @@
               "Consult with an instructor to verify the grading is not due to technique or testing error, then proceed to Weak D testing only if indicated.") : ""}
             ${abo.directRhStatus === "invalid" ? callout("err", "Rh (D) Typing Invalid:",
               "Diluent Control reacted ≥ 1+. Document results, interpret Rh as Invalid, and perform further testing.") : ""}
-            ${abo.isLegacyFallback ? callout("info", `Imported ABO/Rh (${abo.effectiveAboRh}):`,
-              "Loaded from a legacy case file without tube typing reactions. Enter forward, reverse, and Rh reactions above to verify.") : ""}
             <div class="weakd-box${abo.weakDActive ? "" : " is-collapsed"}${abo.weakDIndicated && !abo.weakDActive ? " is-indicated" : ""}${abo.weakDStatus === "invalid" || abo.weakDStatus === "cc_missing" ? " is-invalid" : ""}" data-weakd-box>
               <div class="weakd-header">
                 <div class="flex-row">
@@ -1033,7 +1030,6 @@
                     ? html`<div><strong>Forward:</strong> ${fwdTxt} &bull; <strong>Reverse:</strong> A₁: ${t.reverse?.a1Cells || "—"}, B: ${t.reverse?.bCells || "—"}</div>
                       <div><strong>Rh (D):</strong> -D: ${t.rh?.antiD || "—"}, Con: ${t.rh?.control || "—"} (${abo.finalRhLabel})</div>
                       ${abo.weakDActive ? html`<div><strong>Weak D (IAT):</strong> -D: ${t.weakD?.antiD || "—"}, CC: ${t.weakD?.antiDCc || "—"}, Con: ${t.weakD?.control || "—"}, Con CC: ${t.weakD?.controlCc || "—"} (${abo.weakDNote || abo.weakDStatus})</div>` : ""}`
-                    : abo.isLegacyFallback ? html`<div class="muted-note">Imported ABO/Rh (${abo.effectiveAboRh}) — enter typing reactions in Type &amp; Screen to verify.</div>`
                     : html`<div class="muted-note">No ABO/Rh typing reactions entered in Type &amp; Screen yet.</div>`}
                 </div>
               </div>

@@ -353,12 +353,8 @@
 
       const hasAnyEntry = hasAnyAbo || hasAnyDirectRh || weakDActive;
       const finalAboRh = (aboStatus === "valid" && aboGroup && rhFinal) ? `${aboGroup} ${rhFinal}` : "";
-      const legacyAboRh = String(caseState.patient?.aboRh || "").trim();
-      const isLegacyFallback = !hasAnyEntry && Boolean(legacyAboRh);
-      const effectiveAboRh = finalAboRh || (isLegacyFallback ? legacyAboRh : "");
 
       const [overallStatus, overallLabel] = finalAboRh ? ["valid", finalRhStatus === "weak_d_pos" ? `${finalAboRh} (Weak D)` : finalAboRh]
-        : isLegacyFallback ? ["legacy", `${legacyAboRh} (Imported — Enter Typing)`]
         : (aboStatus === "discrepancy" || aboStatus === "invalid" || finalRhStatus === "invalid") ? ["error", aboStatus === "discrepancy" ? "ABO Discrepancy — Do Not Report" : finalRhStatus === "invalid" ? "Rh (D) Invalid — Repeat / Investigate" : "Invalid ABO/Rh Grade"]
         : hasAnyEntry ? ["pending",
           finalRhStatus === "weak_d_indicated" ? `${aboGroup ? `Group ${aboGroup} • ` : ""}Weak D Indicated`
@@ -372,7 +368,7 @@
         directRhStatus, directRhNote, needsRtIncubationNote,
         weakDActive, weakDIndicated, weakDStatus, weakDNote, weakDDCcStatus, weakDConCcStatus,
         finalRhStatus, rhFinal, finalRhLabel, finalRhNote,
-        finalAboRh, effectiveAboRh, isLegacyFallback, overallStatus, overallLabel, fieldErrors,
+        finalAboRh, overallStatus, overallLabel, fieldErrors,
       };
     },
 
@@ -498,11 +494,10 @@
       if (allowed && !allowed.has(dnAbo)) return { status: "abo_incompatible", message: `ABO Incompatible (${dn} donor for ${pt} patient)` };
       return { status: "compatible_non_identical", message: ptRh === "Neg" && dnRh === "Pos" ? `Non-identical Rh: D+ donor (${dn}) for D− patient (${pt})` : `Non-identical but ABO-compatible (${dn} for ${pt})` };
     },
-    evaluateCrossmatch(caseState, requiredAntigens, phenoResults, issues, patientAboRhOverride = null, screenStatus = "awaiting") {
+    evaluateCrossmatch(caseState, requiredAntigens, phenoResults, issues, patientAboRh = "", screenStatus = "awaiting") {
       const method = Config.XM_METHODS[caseState.crossmatch?.method] ? caseState.crossmatch.method : "LISS";
       const methodInfo = Config.XM_METHODS[method], phases = methodInfo.phases, units = caseState.donorUnits || [];
       const isIsMethod = methodInfo.type === "IS", historyOfIrregularAb = Boolean(caseState.crossmatch?.historyOfIrregularAb);
-      const effectivePatientAboRh = patientAboRhOverride !== null ? patientAboRhOverride : (caseState.patient.aboRh || "");
       const isIneligibleBlockers = [], isPendingReasons = [];
       if (historyOfIrregularAb) isIneligibleBlockers.push("Patient has a history of irregular antibodies");
       if (screenStatus === "positive") isIneligibleBlockers.push("Antibody Screen is Positive");
@@ -517,7 +512,7 @@
       } else if (isIsMethod && isPendingReasons.length > 0 && units.length > 0) {
         addIssue(issues, "WARNING", "Immediate Spin Crossmatch", `Immediate Spin (IS) Crossmatch requires a Negative Antibody Screen (${isPendingReasons.join("; ")}) — complete Antibody Screen in Type & Screen.`, { tab: "type-screen", id: "screenWorksheetContainer" });
       }
-      if (units.length > 0 && !String(effectivePatientAboRh || "").trim()) {
+      if (units.length > 0 && !String(patientAboRh || "").trim()) {
         addIssue(issues, "WARNING", isIsMethod ? "Immediate Spin Crossmatch" : "IAT Crossmatch", "Patient ABO/Rh is not resolved in Type & Screen; donor ABO/Rh compatibility cannot be verified.", { tab: "type-screen", selector: "[data-abo-table]" });
       }
       const PHENO_LABELS = { qc_failed: "QC Failed", cc_missing: "CC Req", invalid: "Invalid", neg: "0 ✓", pos: "+ ✕" };
@@ -532,7 +527,7 @@
         }
         const unitTouched = hasXmEntry || Boolean(unit.unitNumber.trim()) || Object.values(phenoResults || {}).some(pr => pr?.donorResults?.[unit.id]?.hasEntry);
         if (unitTouched && !unit.unitNumber.trim()) addIssue(issues, "WARNING", loc, "Full donor unit number is not entered.", { tab: "crossmatch", focusKey: `xm:${unit.id}:unitNumber` });
-        const aboCheck = CE.evaluateAboRhCompatibility(effectivePatientAboRh, unit.aboRh);
+        const aboCheck = CE.evaluateAboRhCompatibility(patientAboRh, unit.aboRh);
         const xmAboTarget = { tab: "crossmatch", selector: `select[data-xm-unit="${unit.id}"][data-xm-field="aboRh"]` };
         if (aboCheck.status === "abo_incompatible") addIssue(issues, "ERROR", loc, aboCheck.message, xmAboTarget);
         else if (aboCheck.status === "compatible_non_identical") addIssue(issues, "WARNING", loc, `${aboCheck.message} (SOP recommends identical ABO/Rh).`, xmAboTarget);
@@ -577,7 +572,7 @@
           if (aboCheck.status === "missing") warnings.push(aboCheck.message);
         } else if (!xmNeg || pPend.length > 0 || aboCheck.status === "missing" || (isIsMethod && isPendingReasons.length > 0)) {
           compat = "Pending";
-          if (aboCheck.status === "missing") { const mPt = !String(effectivePatientAboRh || "").trim(), mDn = !String(unit.aboRh || "").trim(); reasons.push(mPt && mDn ? "Patient & Donor ABO/Rh required" : mPt ? "Patient ABO/Rh required" : "Donor ABO/Rh required"); }
+          if (aboCheck.status === "missing") { const mPt = !String(patientAboRh || "").trim(), mDn = !String(unit.aboRh || "").trim(); reasons.push(mPt && mDn ? "Patient & Donor ABO/Rh required" : mPt ? "Patient ABO/Rh required" : "Donor ABO/Rh required"); }
           if (isIsMethod && isPendingReasons.length > 0) reasons.push("Negative Screen required for IS XM");
           if (!xmNeg) reasons.push(isIsMethod ? "Awaiting IS XM reaction" : "Awaiting XM reactions");
           if (pPend.length > 0) reasons.push(`Pending phenotype: ${pPend.map(p => p.antigen).join(", ")}`);
@@ -803,7 +798,6 @@
     validateAntigenValue(val, location, issues, target = null) {
       const raw = String(val ?? "").trim(), low = raw.toLowerCase();
       if (low === "o") addIssue(issues, "ERROR", location, `Antigen value "${raw}" looks like letter O instead of digit 0.`, target);
-      else if (/^=["']/.test(raw)) addIssue(issues, "ERROR", location, `Antigen value "${raw}" appears Excel-escaped; use bare values (+, +s, +w, 0, -, or /).`, target);
       else if (!Config.VALID_ANTIGEN_VALUES.has(low)) addIssue(issues, "ERROR", location, `Unrecognized antigen expression "${raw}". Use +, +s, +w, 0, -, or /.`, target);
     },
     validateAntigramData(cells, antigens, panelLabel, phases, isInitialPanel, issues, targetCtx = null) {
@@ -1099,7 +1093,7 @@
         if (investigationIndicated) addIssue(issues, "WARNING", "Antibody Panel", `No ${panelReqConc} Panel lot selected for ${caseState.panelMethod}.`, { tab: "investigation", id: "panelLotSelect" });
         return finish({
           phenoDisplayAntigens: Object.keys(caseState.phenotyping || {}), phenoResults: {}, selectedCellResults: [],
-          crossmatchResult: CE.evaluateCrossmatch(caseState, [], {}, issues, aboRhResult.effectiveAboRh, screenStatus),
+          crossmatchResult: CE.evaluateCrossmatch(caseState, [], {}, issues, aboRhResult.finalAboRh, screenStatus),
           datResult: CE.evaluateDat(caseState, issues),
         });
       }
@@ -1192,7 +1186,7 @@
         initialCros: hasAnyTested ? circled.filter(ag => !initialSuspected.includes(ag)) : [], remainingCros, phenoExcludedCros,
         lowFreq: hasAnyTested ? lowFreqInitial.filter(ag => !suspected.includes(ag)) : [], unexplainedPos: [...pooledPattern.unexplainedPos], contradictions, ro3,
         selectedCellResults, phenoDisplayAntigens, phenoResults,
-        crossmatchResult: CE.evaluateCrossmatch(caseState, [...suspected, ...remainingCros], phenoResults, issues, aboRhResult.effectiveAboRh, screenStatus),
+        crossmatchResult: CE.evaluateCrossmatch(caseState, [...suspected, ...remainingCros], phenoResults, issues, aboRhResult.finalAboRh, screenStatus),
         datResult: CE.evaluateDat(caseState, issues), hasAnyTested,
       });
     },

@@ -68,7 +68,7 @@
       Store.library.find(l => l.type === type && l.concentration === "0.8%")
     )?.id || "";
     return {
-      patient: { name: "", mrn: "", dob: "", tsNumber: "", specimenType: "adult", aboRh: "", collectionDate: "", testingDate: "", techInitials: "", transfusedLast3Mo: false },
+      patient: { name: "", mrn: "", dob: "", tsNumber: "", specimenType: "adult", collectionDate: "", testingDate: "", techInitials: "", transfusedLast3Mo: false },
       aboRhTyping: makeEmptyAboRhTyping(),
       screenMethod: "GEL IAT", screenLotId: findDef("Screen"), screenLotUserSelected: false, screenReactions: {},
       panelMethod: "GEL IAT", panelLotId: findDef("Panel"), panelLotUserSelected: false, panelReactions: {}, panelAutocontrol: { GEL: "" },
@@ -123,7 +123,7 @@
     hasUnsavedCaseData() {
       const cs = Store.caseState, p = cs.patient;
       return Boolean(
-        p.name.trim() || p.mrn.trim() || p.dob?.trim() || p.tsNumber.trim() || p.aboRh || (p.specimenType && p.specimenType !== "adult") ||
+        p.name.trim() || p.mrn.trim() || p.dob?.trim() || p.tsNumber.trim() || (p.specimenType && p.specimenType !== "adult") ||
         p.collectionDate || p.testingDate || p.techInitials.trim() || p.transfusedLast3Mo ||
         CE.hasAnyAboRhEntry(cs.aboRhTyping) || Actions.hasScreenReactions() || Actions.hasPanelReactions() ||
         cs.selectedCells.length > 0 || Object.keys(cs.phenotyping || {}).length > 0 ||
@@ -136,7 +136,7 @@
       Store.ui.activeReactionTarget = null; Store.ui.showTsScreenAntigram = false; Store.ui.showNegInvScreenAntigram = false;
       Actions.invalidateInvestigationCache();
     },
-    clearAboRhTyping() { Store.caseState.aboRhTyping = makeEmptyAboRhTyping(); Store.caseState.patient.aboRh = ""; clearTargetScopes("abo", "weakd"); Actions.invalidateInvestigationCache(); },
+    clearAboRhTyping() { Store.caseState.aboRhTyping = makeEmptyAboRhTyping(); clearTargetScopes("abo", "weakd"); Actions.invalidateInvestigationCache(); },
     setWeakDPerformed(checked) {
       const wd = ((Store.caseState.aboRhTyping ||= makeEmptyAboRhTyping()).weakD ||= makeEmptyAboRhTyping().weakD);
       wd.performed = Boolean(checked);
@@ -201,7 +201,7 @@
       Actions.invalidateInvestigationCache();
     },
     addDonorUnit(prefill = {}) {
-      const unit = { id: Utils.generateId("du"), unitNumber: prefill.unitNumber || "", aboRh: prefill.aboRh || Actions.getLastInvestigationResult().aboRhResult?.effectiveAboRh || "", reactions: prefill.reactions || {} };
+      const unit = { id: Utils.generateId("du"), unitNumber: prefill.unitNumber || "", aboRh: prefill.aboRh || Actions.getLastInvestigationResult().aboRhResult?.finalAboRh || "", reactions: prefill.reactions || {} };
       (Store.caseState.donorUnits ||= []).push(unit); Actions.invalidateInvestigationCache(); return unit;
     },
     updateDonorUnitField(unitId, field, value) {
@@ -438,7 +438,6 @@
         patient: {
           ...copyFromSchema(freshPt, cs.patient),
           specimenType: hasOwn(Config.SPECIMEN_TYPES, cs.patient.specimenType) ? cs.patient.specimenType : "adult",
-          aboRh: Config.ABO_RH_OPTIONS.includes(cs.patient.aboRh) ? cs.patient.aboRh : "",
         },
         aboRhTyping: copyFromSchema(makeEmptyAboRhTyping(), cs.aboRhTyping),
         screenMethod: Config.METHOD_PHASES[cs.screenMethod] ? cs.screenMethod : "GEL IAT",
