@@ -19,6 +19,15 @@
     exp: "expDate", "exp date": "expDate", expdate: "expDate", expiration: "expDate", "expiration date": "expDate",
   };
 
+  const downloadCsv = (filename, rows) => {
+    const csv = rows.map(r => r.map(Utils.csvEscape).join(",")).join("\n") + "\n";
+    Utils.downloadFile(filename, csv, "text/csv;charset=utf-8");
+  };
+  const caseExportSlug = (tsNumber, fallback) => {
+    const trimmed = String(tsNumber ?? "").trim();
+    return Utils.sanitizeFilename(trimmed ? `TS${trimmed}` : "", fallback);
+  };
+
   const Storage = {
     saveJson: (key, data, label) => lsSet(key, JSON.stringify(data), label),
     normalizeSettings(raw) {
@@ -112,23 +121,35 @@
       const { lots, failedCount } = Storage.parseExternalCsvEntries(bundle.files);
       return { lots, version: String(bundle.version || ""), source: "bundle", failedCount };
     },
-    async loadExternalLibraryLots() {
-      const isHttp = typeof location !== "undefined" && (location.protocol === "http:" || location.protocol === "https:");
+    async loadExternalLibraryLots({ skipIfVersionMatches = "", allowMatchingBundle = false } = {}) {
+      const isHttp = typeof location !== "undefined" && /^https?:$/.test(location.protocol);
       if (isHttp && typeof fetch === "function") {
         try {
           const res = await fetch(Config.EXTERNAL_LIBRARY_MANIFEST, { cache: "no-store" });
           if (res.ok) {
-            const manifest = await res.json(), files = Array.isArray(manifest?.files) ? manifest.files : [];
+            const manifest = await res.json();
+            const version = String(manifest?.version || "");
+            const files = Array.isArray(manifest?.files) ? manifest.files : [];
+            if (skipIfVersionMatches && version === skipIfVersionMatches && Storage.loadSeededLotKeys().size > 0) {
+              return { lots: [], version, source: "cached", failedCount: 0, skipped: true };
+            }
+            const bundle = allowMatchingBundle && version && typeof window !== "undefined" ? window.ANTIGRAM_LIBRARY_BUNDLE : null;
+            if (bundle?.version === version && bundle.files?.length) {
+              const parsed = Storage.parseExternalCsvEntries(bundle.files);
+              if (parsed.lots.length || !files.length) return { ...parsed, version, source: "bundle", skipped: false };
+            }
             const fetched = await Promise.all(files.map(async relPath => {
               const cleanRel = String(relPath || "").replace(/^\/+/, "");
               const csvRes = await fetch(`${Config.EXTERNAL_LIBRARY_DIR}/${cleanRel.split("/").map(encodeURIComponent).join("/")}`, { cache: "no-store" });
               if (!csvRes.ok) throw new Error(`HTTP ${csvRes.status} for ${cleanRel}`);
               return { path: cleanRel, csv: await csvRes.text() };
             }));
-            const { lots, failedCount } = Storage.parseExternalCsvEntries(fetched);
-            if (lots.length > 0 || files.length === 0) return { lots, version: String(manifest?.version || ""), source: "fetch", failedCount };
+            const parsed = Storage.parseExternalCsvEntries(fetched);
+            if (parsed.lots.length || !files.length) return { ...parsed, version, source: "fetch", skipped: false };
           }
-        } catch (err) { console.warn("HTTP antigram_library fetch failed; falling back to bundled CSVs:", err); }
+        } catch (err) {
+          console.warn("HTTP antigram_library fetch failed; falling back to bundled CSVs:", err);
+        }
       }
       return Storage.loadBundledLibraryLots();
     },
@@ -148,15 +169,18 @@
     },
     exportLotToCsv(lot) {
       const rows = [
-        ["# Name", lot.name || ""], ["# Type", lot.type || "Panel"], ["# Concentration", lot.concentration],
-        ["# Lot", lot.lotNumber || ""], ["# Exp", lot.expDate || ""],
+        ["# Name", lot.name || ""],
+        ["# Type", lot.type || "Panel"],
+        ["# Concentration", lot.concentration],
+        ["# Lot", lot.lotNumber || ""],
+        ["# Exp", lot.expDate || ""],
         ["Cell", "Rh-hr", "Donor", ...lot.antigens],
         ...lot.cells.map(c => [c.cellId, c.rh, c.donor, ...lot.antigens.map(ag => {
           const raw = String(c.antigens?.[ag] ?? "/").trim();
           return Config.VALID_ANTIGEN_VALUES.has(raw.toLowerCase()) ? (raw || "/") : "/";
         })]),
-      ].map(r => r.map(Utils.csvEscape).join(","));
-      Utils.downloadFile(`${Utils.sanitizeFilename(lot.lotNumber, "lot")}_antigram.csv`, rows.join("\n") + "\n", "text/csv;charset=utf-8");
+      ];
+      downloadCsv(`${Utils.sanitizeFilename(lot.lotNumber, "lot")}_antigram.csv`, rows);
     },
     parseImportedLotFile(rawText, fileName) {
       const cleanText = String(rawText || "").replace(/^\uFEFF/, ""), issues = [];
@@ -302,13 +326,15 @@
         rows.push(["RED CELL PHENOTYPING"]);
         res.phenoDisplayAntigens.forEach(ag => {
           const pr = res.phenoResults[ag], c = pr.card;
+          const ccOf = (row, ok = pr.requiresCc) => ok ? (row?.cc || "") : "N/A";
+          const ctrlRow = (lbl, ctrl, ev) => [lbl, ctrl?.lotNumber || "", ctrl?.cellId || "", ctrl?.result || "", ccOf(ctrl), ev.status];
           rows.push(
             [`Anti-${ag}`, "Manufacturer", c.manufacturer || "", "Lot #", c.lotNumber || "", "Method", pr.method, "QC Status", pr.qcStatus === "cc_pending" ? "CC REQUIRED" : pr.qcStatus.toUpperCase()],
             ["Sample", "Control Lot #", "Control Cell #", "Result", "CC", "Interpretation"],
-            ["Patient Cells", "", "", pr.patientIneligible ? "Ineligible" : (c.patient?.result || ""), pr.requiresCc && !pr.patientIneligible ? (c.patient?.cc || "") : "N/A", pr.patientStatus],
-            ["Positive Control", c.posCtrl?.lotNumber || "", c.posCtrl?.cellId || "", c.posCtrl?.result || "", pr.requiresCc ? (c.posCtrl?.cc || "") : "N/A", pr.posEval.status],
-            ["Negative Control", c.negCtrl?.lotNumber || "", c.negCtrl?.cellId || "", c.negCtrl?.result || "", pr.requiresCc ? (c.negCtrl?.cc || "") : "N/A", pr.negEval.status],
-            ...(caseState.donorUnits || []).map((u, idx) => { const d = c.donors?.[u.id] || {}; return [`Donor #${idx + 1}: ${u.unitNumber || "Unlabelled"}`, "", "", d.result || "", pr.requiresCc ? (d.cc || "") : "N/A", pr.donorResults[u.id]?.status || "pending"]; }), [],
+            ["Patient Cells", "", "", pr.patientIneligible ? "Ineligible" : (c.patient?.result || ""), ccOf(c.patient, pr.requiresCc && !pr.patientIneligible), pr.patientStatus],
+            ctrlRow("Positive Control", c.posCtrl, pr.posEval),
+            ctrlRow("Negative Control", c.negCtrl, pr.negEval),
+            ...(caseState.donorUnits || []).map((u, idx) => { const d = c.donors?.[u.id] || {}; return [`Donor #${idx + 1}: ${u.unitNumber || "Unlabelled"}`, "", "", d.result || "", ccOf(d), pr.donorResults[u.id]?.status || "pending"]; }), [],
           );
         });
       }
@@ -339,8 +365,7 @@
         );
         rows.push([]);
       }
-      const tsSlug = pt.tsNumber.trim() ? `TS${pt.tsNumber.trim()}` : "";
-      Utils.downloadFile(`${Utils.sanitizeFilename(tsSlug, "type_screen_workup")}_worksheet.csv`, rows.map(r => r.map(Utils.csvEscape).join(",")).join("\n") + "\n", "text/csv;charset=utf-8");
+      downloadCsv(`${caseExportSlug(pt.tsNumber, "type_screen_workup")}_worksheet.csv`, rows);
       return true;
     },
     exportInvestigationJson(caseState, res, settings) {
@@ -373,8 +398,7 @@
           documentationIncomplete: (res.documentation?.missing || []).map(m => m.message),
         },
       };
-      const tsSlug = caseState.patient.tsNumber.trim() ? `TS${caseState.patient.tsNumber.trim()}` : "";
-      Utils.downloadFile(`${Utils.sanitizeFilename(tsSlug, "antibody_workup")}_case.json`, JSON.stringify(payload, null, 2), "application/json");
+      Utils.downloadFile(`${caseExportSlug(caseState.patient.tsNumber, "antibody_workup")}_case.json`, JSON.stringify(payload, null, 2), "application/json");
     },
   };
 

@@ -464,3 +464,221 @@ test("DAT flags Poly Neg / Diff Pos as discrepancy instead of Negative", () => {
   assert.equal(res.interpretation, "Discrepancy — Poly Neg / Diff Pos");
   assert.ok(issues.some(i => i.severity === "ERROR" && /Poly Neg|negative/i.test(i.message)));
 });
+
+test("default 2 Homo marks only homozygous cells on 8PA2701 + 8PB2701 until excluded", () => {
+  if (!sandbox.TM.Storage) vm.runInContext(fs.readFileSync(path.join(tmDir, "js/storage.js"), "utf8"), sandbox);
+  if (!sandbox.ANTIGRAM_LIBRARY_BUNDLE) vm.runInContext(fs.readFileSync(path.join(tmDir, "antigram_library/library_bundle.js"), "utf8"), sandbox);
+  const lib = sandbox.ANTIGRAM_LIBRARY_BUNDLE.files.map(f => sandbox.TM.Storage.parseImportedLotFile(f.csv, path.basename(f.path)).lot);
+  const screenLot = lib.find(l => l.lotNumber === "8SR2701");
+  const panelLot = lib.find(l => l.lotNumber === "8PA2701");
+  const scLot = lib.find(l => l.lotNumber === "8PB2701");
+  assert.ok(screenLot && panelLot && scLot);
+
+  const typing = makeEmptyAboRhTyping();
+  typing.forward = { antiA: "4+", antiB: "0", antiAB: "4+" };
+  typing.reverse = { a1Cells: "0", bCells: "4+" };
+  typing.rh = { antiD: "4+", control: "0" };
+
+  const positivePanelCells = new Set(["4", "7", "8"]);
+  const cs = {
+    patient: { name: "Pt", mrn: "1", dob: "", tsNumber: "1", specimenType: "adult", collectionDate: "2026-01-01", testingDate: "2026-01-01", techInitials: "TT", transfusedLast3Mo: false },
+    aboRhTyping: typing,
+    screenMethod: "GEL IAT", screenLotId: screenLot.id, screenLotUserSelected: true,
+    screenReactions: { "1": { GEL: "2+" }, "2": { GEL: "0" } },
+    panelMethod: "GEL IAT", panelLotId: panelLot.id, panelLotUserSelected: true,
+    panelReactions: Object.fromEntries(panelLot.cells.map(c => [c.cellId, { GEL: positivePanelCells.has(c.cellId) ? "2+" : "0" }])),
+    panelAutocontrol: { GEL: "0" },
+    selectedCells: [{
+      id: "sc_pb", lotId: scLot.id, name: scLot.name, method: "GEL IAT", concentration: scLot.concentration, lotNumber: scLot.lotNumber, expDate: "2099-01-01",
+      cells: scLot.cells.filter(c => c.cellId === "1" || c.cellId === "4").map(c => ({ ...c, reactions: { GEL: "0" } })),
+    }],
+    phenotyping: {}, phenoDismissed: [], donorUnits: [],
+    crossmatch: { method: "LISS", historyOfIrregularAb: false },
+    dat: makeEmptyDat(), selectedCombo: null, selectedComboIndex: 0, missingLotNotices: {},
+  };
+
+  const rStop = CE.runInvestigation(cs, lib, sandbox.TM.Config.buildDefaultSettings());
+  for (const ag of ["E", "c", "Fya", "Fyb", "Jsb", "S", "s"]) {
+    for (const c of panelLot.cells) {
+      assert.notEqual(rStop.initialMarkings[c.cellId]?.[ag], "/", `${ag} cell ${c.cellId} should not keep / under 2 Homo`);
+    }
+    for (const c of screenLot.cells) {
+      assert.notEqual(rStop.screenFollowup.markings[c.cellId]?.[ag], "/", `${ag} screen cell ${c.cellId} should not keep / under 2 Homo`);
+    }
+    for (const c of rStop.selectedCellResults[0].cells) {
+      assert.notEqual(rStop.selectedCellResults[0].markings[c.cellId]?.[ag], "/", `${ag} SC cell ${c.cellId} should not keep / under 2 Homo`);
+    }
+  }
+  const panelJsbMarks = panelLot.cells.map(c => rStop.initialMarkings[c.cellId]?.Jsb).filter(Boolean);
+  assert.deepEqual([...panelJsbMarks], []);
+  assert.equal(rStop.selectedCellResults[0].markings["1"]?.Jsb, "X");
+  assert.equal(rStop.selectedCellResults[0].markings["4"]?.Jsb, "X");
+  assert.equal(rStop.states.Jsb.excluded, true);
+});
+
+const makeMarkingFixtures = () => {
+  const typing = makeEmptyAboRhTyping();
+  typing.forward = { antiA: "4+", antiB: "0", antiAB: "4+" };
+  typing.reverse = { a1Cells: "0", bCells: "4+" };
+  typing.rh = { antiD: "4+", control: "0" };
+  const baseCase = (panelLotId, panelReactions, selectedCells = [], screenReactions = { "1": { GEL: "2+" }, "2": { GEL: "0" } }) => ({
+    patient: { name: "Pt", mrn: "1", dob: "", tsNumber: "1", specimenType: "adult", collectionDate: "2026-01-01", testingDate: "2026-01-01", techInitials: "TT", transfusedLast3Mo: false },
+    aboRhTyping: typing,
+    screenMethod: "GEL IAT", screenLotId: "s1", screenLotUserSelected: false, screenReactions,
+    panelMethod: "GEL IAT", panelLotId, panelLotUserSelected: false, panelReactions,
+    panelAutocontrol: { GEL: "0" },
+    selectedCells, phenotyping: {}, phenoDismissed: [], donorUnits: [],
+    crossmatch: { method: "LISS", historyOfIrregularAb: false },
+    dat: makeEmptyDat(), selectedCombo: null, selectedComboIndex: 0, missingLotNotices: {},
+  });
+  const ags = ["K", "k", "Fya", "Fyb"];
+  const s1 = {
+    id: "s1", name: "Screen", type: "Screen", concentration: "0.8%", lotNumber: "S1", expDate: "2099-01-01", antigens: ags,
+    cells: [
+      { cellId: "1", rh: "R1R1", donor: "DS1", antigens: { K: "+", k: "+", Fya: "0", Fyb: "+" } },
+      { cellId: "2", rh: "rr", donor: "DS2", antigens: { K: "0", k: "+", Fya: "+", Fyb: "+" } },
+    ],
+  };
+  const sNoHet = { ...s1, cells: [s1.cells[0], { ...s1.cells[1], antigens: { K: "0", k: "+", Fya: "0", Fyb: "+" } }] };
+  const pCross = {
+    id: "p1", name: "Panel", type: "Panel", concentration: "0.8%", lotNumber: "P1", expDate: "2099-01-01", antigens: ags,
+    cells: [
+      { cellId: "1", rh: "R1R1", donor: "DP1", antigens: { K: "+", k: "+", Fya: "0", Fyb: "+" } },
+      { cellId: "2", rh: "rr", donor: "DP2", antigens: { K: "0", k: "+", Fya: "+", Fyb: "+" } },
+      { cellId: "3", rh: "rr", donor: "DP3", antigens: { K: "0", k: "+", Fya: "0", Fyb: "+" } },
+    ],
+  };
+  const rule1H2h = { pathways: [[{ count: 1, type: "homo" }], [{ count: 2, type: "hetero" }]], lowFreq: false };
+  const rule1H3h = { pathways: [[{ count: 1, type: "homo" }], [{ count: 3, type: "hetero" }]], lowFreq: false };
+  return { baseCase, ags, s1, sNoHet, pCross, rule1H2h, rule1H3h };
+};
+
+test("stopMarkingWhenExcluded prunes non-contributing marks within a panel under 1H OR 2h", () => {
+  const { rule1H2h } = makeMarkingFixtures();
+  const oneHetOnly = CE.evaluateInitialPanelExclusions([
+    { cellId: "1", rh: "rr", donor: "D1", antigens: { Fya: "+", Fyb: "+" }, reactions: { GEL: "0" } },
+  ], ["Fya", "Fyb"], { globalDosageRule: rule1H2h, stopMarkingWhenExcluded: true, antigenOverrides: {} }, "P1");
+  assert.equal(oneHetOnly.states.Fya.excluded, false);
+  assert.equal(oneHetOnly.initialMarkings["1"].Fya, "/");
+
+  const hetThenHomo = CE.evaluateInitialPanelExclusions([
+    { cellId: "1", rh: "rr", donor: "D1", antigens: { Fya: "+", Fyb: "+" }, reactions: { GEL: "0" } },
+    { cellId: "2", rh: "rr", donor: "D2", antigens: { Fya: "+", Fyb: "0" }, reactions: { GEL: "0" } },
+  ], ["Fya", "Fyb"], { globalDosageRule: rule1H2h, stopMarkingWhenExcluded: true, antigenOverrides: {} }, "P1");
+  assert.equal(hetThenHomo.states.Fya.excluded, true);
+  assert.equal(hetThenHomo.initialMarkings["1"].Fya, undefined);
+  assert.equal(hetThenHomo.initialMarkings["2"].Fya, "X");
+  assert.deepEqual([...hetThenHomo.states.Fya.excludedByCells], ["2"]);
+
+  const twoHetThenHomo = CE.evaluateInitialPanelExclusions([
+    { cellId: "1", rh: "rr", donor: "D1", antigens: { Fya: "+", Fyb: "+" }, reactions: { GEL: "0" } },
+    { cellId: "2", rh: "rr", donor: "D2", antigens: { Fya: "+", Fyb: "+" }, reactions: { GEL: "0" } },
+    { cellId: "3", rh: "rr", donor: "D3", antigens: { Fya: "+", Fyb: "0" }, reactions: { GEL: "0" } },
+  ], ["Fya", "Fyb"], { globalDosageRule: rule1H2h, stopMarkingWhenExcluded: true, antigenOverrides: {} }, "P1");
+  assert.equal(twoHetThenHomo.states.Fya.excluded, true);
+  assert.equal(twoHetThenHomo.initialMarkings["1"].Fya, "/");
+  assert.equal(twoHetThenHomo.initialMarkings["2"].Fya, "/");
+  assert.equal(twoHetThenHomo.initialMarkings["3"].Fya, undefined);
+});
+
+test("stopMarkingWhenExcluded prunes marks across Panel, Screen, and Selected Cells and matches stop=false outcomes", () => {
+  const { baseCase, s1, sNoHet, pCross, rule1H2h, rule1H3h } = makeMarkingFixtures();
+  const csCrossHomo = baseCase("p1", { "1": { GEL: "2+" }, "2": { GEL: "0" }, "3": { GEL: "0" } }, [{
+    id: "sc1", lotId: "sc_lot", name: "SC", method: "GEL IAT", concentration: "0.8%", lotNumber: "SC1", expDate: "2099-01-01",
+    cells: [{ cellId: "1", rh: "rr", donor: "DSC1", antigens: { K: "0", k: "+", Fya: "+", Fyb: "0" }, reactions: { GEL: "0" } }],
+  }]);
+  const rCrossHomo = CE.runInvestigation(csCrossHomo, [s1, pCross], { globalDosageRule: rule1H3h, stopMarkingWhenExcluded: true, antigenOverrides: {} });
+  assert.equal(rCrossHomo.states.Fya.excluded, true);
+  assert.equal(rCrossHomo.initialMarkings["2"]?.Fya, undefined);
+  assert.equal(rCrossHomo.screenFollowup.markings["2"]?.Fya, undefined);
+  assert.equal(rCrossHomo.screenFollowup.partialContributed.Fya, undefined);
+  assert.equal(rCrossHomo.selectedCellResults[0].markings["1"]?.Fya, "X");
+
+  const rCrossAll = CE.runInvestigation(csCrossHomo, [s1, pCross], { globalDosageRule: rule1H3h, stopMarkingWhenExcluded: false, antigenOverrides: {} });
+  assert.equal(rCrossAll.initialMarkings["2"]?.Fya, "/");
+  assert.equal(rCrossAll.screenFollowup.markings["2"]?.Fya, "/");
+  assert.equal(rCrossAll.selectedCellResults[0].markings["1"]?.Fya, "X");
+  assert.equal(rCrossAll.states.Fya.excluded, rCrossHomo.states.Fya.excluded);
+  assert.deepEqual([...rCrossAll.remainingCros], [...rCrossHomo.remainingCros]);
+  assert.deepEqual([...rCrossAll.lowFreq], [...rCrossHomo.lowFreq]);
+  assert.deepEqual([...rCrossAll.crossmatchResult.requiredAntigens], [...rCrossHomo.crossmatchResult.requiredAntigens]);
+  assert.deepEqual([...rCrossAll.states.Fya.duplicateDonorsSkipped], [...rCrossHomo.states.Fya.duplicateDonorsSkipped]);
+
+  const csCrossHet = baseCase("p1", { "1": { GEL: "2+" }, "2": { GEL: "0" }, "3": { GEL: "0" } }, [{
+    id: "sc1", lotId: "sc_lot", name: "SC", method: "GEL IAT", concentration: "0.8%", lotNumber: "SC1", expDate: "2099-01-01",
+    cells: [{ cellId: "1", rh: "rr", donor: "DSC1", antigens: { K: "0", k: "+", Fya: "+", Fyb: "+" }, reactions: { GEL: "0" } }],
+  }]);
+  const rCrossHet = CE.runInvestigation(csCrossHet, [sNoHet, pCross], { globalDosageRule: rule1H2h, stopMarkingWhenExcluded: true, antigenOverrides: {} });
+  assert.equal(rCrossHet.states.Fya.excluded, true);
+  assert.equal(rCrossHet.initialMarkings["2"]?.Fya, "/");
+  assert.equal(rCrossHet.selectedCellResults[0].markings["1"]?.Fya, "/");
+});
+
+test("duplicate lotNumber and cellId across Selected Cells blocks do not collide during pruning", () => {
+  const { baseCase, sNoHet, pCross, rule1H3h } = makeMarkingFixtures();
+  const csDupLot = baseCase("p1", { "1": { GEL: "2+" }, "2": { GEL: "0" }, "3": { GEL: "0" } }, [
+    {
+      id: "sc_a", lotId: "sc_lot", name: "SC A", method: "GEL IAT", concentration: "0.8%", lotNumber: "SAME", expDate: "2099-01-01",
+      cells: [{ cellId: "1", rh: "rr", donor: "DSA", antigens: { K: "0", k: "+", Fya: "+", Fyb: "+" }, reactions: { GEL: "0" } }],
+    },
+    {
+      id: "sc_b", lotId: "sc_lot", name: "SC B", method: "GEL IAT", concentration: "0.8%", lotNumber: "SAME", expDate: "2099-01-01",
+      cells: [{ cellId: "1", rh: "rr", donor: "DSB", antigens: { K: "0", k: "+", Fya: "+", Fyb: "0" }, reactions: { GEL: "0" } }],
+    },
+  ]);
+  const rDupLot = CE.runInvestigation(csDupLot, [sNoHet, pCross], { globalDosageRule: rule1H3h, stopMarkingWhenExcluded: true, antigenOverrides: {} });
+  assert.equal(rDupLot.selectedCellResults[0].markings["1"]?.Fya, undefined);
+  assert.equal(rDupLot.selectedCellResults[0].partialContributed.Fya, undefined);
+  assert.equal(rDupLot.selectedCellResults[1].markings["1"]?.Fya, "X");
+});
+
+test("custom AND rules skip extra cells of satisfied clauses before exclusion", () => {
+  const and1H1h = { pathways: [[{ count: 1, type: "homo" }, { count: 1, type: "hetero" }]], lowFreq: false };
+  const rAnd1H1h = CE.evaluateInitialPanelExclusions([
+    { cellId: "1", rh: "rr", donor: "D1", antigens: { Fya: "+", Fyb: "0" }, reactions: { GEL: "0" } },
+    { cellId: "2", rh: "rr", donor: "D2", antigens: { Fya: "+", Fyb: "0" }, reactions: { GEL: "0" } },
+  ], ["Fya", "Fyb"], { globalDosageRule: and1H1h, stopMarkingWhenExcluded: true, antigenOverrides: {} }, "P1");
+  assert.equal(rAnd1H1h.states.Fya.excluded, false);
+  assert.equal(rAnd1H1h.initialMarkings["1"].Fya, "X");
+  assert.equal(rAnd1H1h.initialMarkings["2"].Fya, undefined);
+
+  const and1H2A = { pathways: [[{ count: 1, type: "homo" }, { count: 2, type: "any" }]], lowFreq: false };
+  const rAnd1H2A = CE.evaluateInitialPanelExclusions([
+    { cellId: "1", rh: "rr", donor: "D1", antigens: { Fya: "+", Fyb: "+" }, reactions: { GEL: "0" } },
+    { cellId: "2", rh: "rr", donor: "D2", antigens: { Fya: "+", Fyb: "+" }, reactions: { GEL: "0" } },
+  ], ["Fya", "Fyb"], { globalDosageRule: and1H2A, stopMarkingWhenExcluded: true, antigenOverrides: {} }, "P1");
+  assert.equal(rAnd1H2A.states.Fya.excluded, false);
+  assert.equal(rAnd1H2A.initialMarkings["1"].Fya, "/");
+  assert.equal(rAnd1H2A.initialMarkings["2"].Fya, undefined);
+});
+
+test("Patient Phenotype CRO rule-out keeps partial contributing antigram marks", () => {
+  const { baseCase, ags, sNoHet } = makeMarkingFixtures();
+  const pPheno = {
+    id: "p1", name: "Panel", type: "Panel", concentration: "0.8%", lotNumber: "P1", expDate: "2099-01-01", antigens: ags,
+    cells: [
+      { cellId: "1", rh: "R1R1", donor: "DP1", antigens: { K: "+", k: "+", Fya: "+", Fyb: "0" } },
+      { cellId: "2", rh: "rr", donor: "DP2", antigens: { K: "0", k: "+", Fya: "+", Fyb: "0" } },
+      { cellId: "3", rh: "rr", donor: "DP3", antigens: { K: "0", k: "+", Fya: "+", Fyb: "+" } },
+      { cellId: "4", rh: "rr", donor: "DP4", antigens: { K: "0", k: "+", Fya: "0", Fyb: "+" } },
+    ],
+  };
+  const csPheno = baseCase("p1", { "1": { GEL: "2+" }, "2": { GEL: "0" }, "3": { GEL: "0" }, "4": { GEL: "0" } });
+  csPheno.phenotyping = {
+    Fya: {
+      manufacturer: "Ortho", lotNumber: "AF1", method: "IS", previouslyTyped: false,
+      patient: { result: "2+", cc: "" },
+      posCtrl: { lotNumber: "P1", cellId: "1", result: "3+", cc: "" },
+      negCtrl: { lotNumber: "P1", cellId: "4", result: "0", cc: "" },
+      donors: {},
+    },
+  };
+  const rPheno = CE.runInvestigation(csPheno, [sNoHet, pPheno], {
+    globalDosageRule: { pathways: [[{ count: 2, type: "homo" }]], lowFreq: false },
+    stopMarkingWhenExcluded: true,
+    antigenOverrides: {},
+  });
+  assert.ok(rPheno.phenoExcludedCros.includes("Fya"));
+  assert.equal(rPheno.initialMarkings["2"]?.Fya, "X");
+  assert.equal(rPheno.initialMarkings["3"]?.Fya, undefined);
+});

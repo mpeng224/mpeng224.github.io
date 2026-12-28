@@ -10,8 +10,29 @@
   const isWeakOrSpecial = (s, minPos) => (typeof s === "number" && s > 0 && s < minPos) || s === "mf" || s === "h";
   const isStrongPos = (s, minPos) => typeof s === "number" && s >= minPos;
   const isPosStrength = (s) => s !== null && s !== "invalid" && s !== 0;
+  const classifyRow = (rxns) => (!CE.hasAnyRowEntry(rxns) || CE.isRowInvalid(rxns)) ? "" : CE.isCellPositive(rxns) ? "pos" : "neg";
 
   const emptyFollowup = () => ({ newlyRuledOut: {}, partialContributed: {}, duplicateExclusionDonors: {}, ro3Additions: {}, contradictions: [], unexplainedPos: [], markings: {} });
+  const recordRo3WithClass = (r, cell, ag, others, label, donorKey, isFollowup, addedPos, addedNeg, cls) => {
+    const expr = CE.normalizeAntigenVal(cell.antigens?.[ag]);
+    if ((!isFollowup || r.allPos.length < 3) && cls === "pos" && expr === "+") {
+      if (others.length === 0 || others.every(o => CE.normalizeAntigenVal(cell.antigens?.[o]) === "0")) {
+        if (r.posDonorKeys.has(donorKey)) r.duplicateDonorsSkipped.push(label);
+        else {
+          r.posDonorKeys.add(donorKey);
+          (isFollowup ? r.followupPosCells : r.posCells).push(label);
+          addedPos?.push(label);
+        }
+      }
+    } else if ((!isFollowup || r.allNeg.length < 3) && cls === "neg" && expr === "0") {
+      if (r.negDonorKeys.has(donorKey)) r.duplicateDonorsSkipped.push(label);
+      else {
+        r.negDonorKeys.add(donorKey);
+        (isFollowup ? r.followupNegCells : r.negCells).push(label);
+        addedNeg?.push(label);
+      }
+    }
+  };
 
   const ClinicalEngine = {
     normalizeAntigenVal(val) {
@@ -121,7 +142,52 @@
     isClauseMet: (cl, h, het) => (cl.type === "homo" ? h : cl.type === "hetero" ? het : h + het) >= cl.count,
     isPathwayMet: (pw, h, het) => pw.every(cl => CE.isClauseMet(cl, h, het)),
     isAntigenExcluded: (st) => (st.ruleObj?.pathways || []).some(pw => CE.isPathwayMet(pw, st.homoCells.length, st.heteroCells.length)),
-    doesMarkAdvanceRule: (ruleObj, mark) => (ruleObj?.pathways || []).some(pw => pw.some(cl => cl.type === "any" || (cl.type === "homo" && mark === "X") || (cl.type === "hetero" && mark === "/"))),
+    pathwayRemaining(pw, h, het) {
+      let reqH = 0, reqHet = 0, reqAny = 0;
+      for (const cl of pw || []) {
+        if (cl.type === "homo") reqH = Math.max(reqH, cl.count);
+        else if (cl.type === "hetero") reqHet = Math.max(reqHet, cl.count);
+        else reqAny = Math.max(reqAny, cl.count);
+      }
+      return Math.max(Math.max(0, reqH - h) + Math.max(0, reqHet - het), Math.max(0, reqAny - (h + het)));
+    },
+    canMarkContribute(ruleObj, mark, h, het) {
+      const nh = h + (mark === "X" ? 1 : 0), nhet = het + (mark === "/" ? 1 : 0);
+      return (ruleObj?.pathways || []).some(pw => CE.pathwayRemaining(pw, nh, nhet) < CE.pathwayRemaining(pw, h, het));
+    },
+    getContributingExclusionRecords(ruleObj, records, excludedOnly = true) {
+      const pathways = ruleObj?.pathways || [];
+      if (!records?.length || !pathways.length) return [];
+      let activePathways = pathways;
+      if (excludedOnly) {
+        let totalH = 0, totalHet = 0;
+        for (const r of records) { if (r.mark === "X") totalH++; else if (r.mark === "/") totalHet++; }
+        let winPw = null, winCost = Infinity;
+        for (const pw of pathways) {
+          if (CE.pathwayRemaining(pw, totalH, totalHet) !== 0) continue;
+          const cost = CE.pathwayRemaining(pw, 0, 0);
+          if (cost < winCost) { winCost = cost; winPw = pw; }
+        }
+        if (!winPw) return [];
+        activePathways = [winPw];
+      }
+      let ch = 0, chet = 0;
+      const kept = [];
+      for (const r of records) {
+        if (CE.canMarkContribute({ pathways: activePathways }, r.mark, ch, chet)) {
+          kept.push(r);
+          if (r.mark === "X") ch++; else if (r.mark === "/") chet++;
+          if (excludedOnly && CE.pathwayRemaining(activePathways[0], ch, chet) === 0) break;
+        }
+      }
+      return kept;
+    },
+    pruneMarkingsToRecords(markings, ag, records, sourceKey) {
+      const allowed = new Set(records.filter(r => r.sourceKey === sourceKey).map(r => String(r.cellId)));
+      for (const [cid, rowMarks] of Object.entries(markings || {})) {
+        if (rowMarks && hasOwn(rowMarks, ag) && !allowed.has(String(cid))) delete rowMarks[ag];
+      }
+    },
     getTopExclusionSymbol: (st) => !st ? "" : st.excluded ? "X" : st.ruleObj?.lowFreq ? "■" : "O",
     getRemainingExclusionInfo(state) {
       if (!state || state.excluded || state.ruleObj?.lowFreq) return { short: "", full: "" };
@@ -149,6 +215,12 @@
     getRemainingExclusionCount: (state) => CE.getRemainingExclusionInfo(state).short,
     getDonorDedupKey: (cell, lotNumber) => { const d = lowTrim(cell.donor); return d ? `donor:${d}` : `cell:${lotNumber}-${cell.cellId}`; },
     getQualifyingFollowupCells(st) {
+      if (Array.isArray(st.exclusionRecords)) {
+        const recs = st.excluded && st.contributingRecords
+          ? st.contributingRecords
+          : CE.getContributingExclusionRecords(st.ruleObj, st.exclusionRecords, Boolean(st.excluded));
+        return recs.filter(r => r.isFollowup).map(r => r.label);
+      }
       const pathways = st.ruleObj?.pathways || [];
       const pick = (types) => types.size === 1 && types.has("homo") ? [...st.followupHomoCells]
         : types.size === 1 && types.has("hetero") ? [...st.followupHeteroCells] : [...st.followupAllCells];
@@ -169,8 +241,13 @@
     },
     hasAnyAboRhEntry(typing) {
       if (!typing || typeof typing !== "object") return false;
-      const vals = [typing.forward?.antiA, typing.forward?.antiB, typing.forward?.antiAB, typing.reverse?.a1Cells, typing.reverse?.bCells, typing.rh?.antiD, typing.rh?.control, typing.weakD?.antiD, typing.weakD?.control, typing.weakD?.antiDCc, typing.weakD?.controlCc];
-      return Boolean(typing.weakD?.performed) || vals.some(v => !Config.NOT_TESTED_GRADES.has(lowTrim(v)));
+      const { forward, reverse, rh, weakD } = typing;
+      return Boolean(weakD?.performed) || [
+        forward?.antiA, forward?.antiB, forward?.antiAB,
+        reverse?.a1Cells, reverse?.bCells,
+        rh?.antiD, rh?.control,
+        weakD?.antiD, weakD?.control, weakD?.antiDCc, weakD?.controlCc,
+      ].some(v => !Config.NOT_TESTED_GRADES.has(lowTrim(v)));
     },
     evaluateAboRhTyping(caseState, issues) {
       const t = caseState.aboRhTyping || makeEmptyAboRhTyping();
@@ -182,17 +259,21 @@
       const wdTarget = phase => ({ tab: "type-screen", scope: "weakd", phase });
       const parseField = (raw, key, loc, target) => {
         const s = CE.parseReactionStrength(raw);
-        if (s === "invalid") { fieldErrors[key] = true; CE.validateReactionGrade(raw, loc, issues, target); }
+        if (s === "invalid") {
+          fieldErrors[key] = true;
+          CE.validateReactionGrade(raw, loc, issues, target);
+        }
         return s;
       };
-
-      const sA = parseField(fwd.antiA, "antiA", "ABO Forward [Anti-A]", aboTarget("antiA"));
-      const sB = parseField(fwd.antiB, "antiB", "ABO Forward [Anti-B]", aboTarget("antiB"));
-      const sAB = parseField(fwd.antiAB, "antiAB", "ABO Forward [Anti-A,B]", aboTarget("antiAB"));
-      const sA1 = parseField(rev.a1Cells, "a1Cells", "ABO Reverse [A1 Cells]", aboTarget("a1Cells"));
-      const sB1 = parseField(rev.bCells, "bCells", "ABO Reverse [B Cells]", aboTarget("bCells"));
-      const sD = parseField(rh.antiD, "antiD", "Rh (D) Typing [Anti-D]", aboTarget("antiD"));
-      const sCon = parseField(rh.control, "control", "Rh (D) Typing [Diluent Control]", aboTarget("control"));
+      const [sA, sB, sAB, sA1, sB1, sD, sCon] = [
+        [fwd.antiA, "antiA", "ABO Forward [Anti-A]"],
+        [fwd.antiB, "antiB", "ABO Forward [Anti-B]"],
+        [fwd.antiAB, "antiAB", "ABO Forward [Anti-A,B]"],
+        [rev.a1Cells, "a1Cells", "ABO Reverse [A1 Cells]"],
+        [rev.bCells, "bCells", "ABO Reverse [B Cells]"],
+        [rh.antiD, "antiD", "Rh (D) Typing [Anti-D]"],
+        [rh.control, "control", "Rh (D) Typing [Diluent Control]"],
+      ].map(([raw, key, loc]) => parseField(raw, key, loc, aboTarget(key)));
 
       const hasAnyAbo = [sA, sB, sAB, sA1, sB1].some(s => s !== null);
       const hasAnyDirectRh = sD !== null || sCon !== null;
@@ -218,8 +299,7 @@
             addIssue(issues, "ERROR", "ABO Grouping", `Incomplete ABO grouping — missing ${missing.map(([, l]) => l).join(", ")}.`, { ...aboTarget(missing[0][0]), phases: missing.map(([k]) => k) });
           } else {
             const fBase = FWD_MAP[patKey(sA, 3) + patKey(sB, 3)] || null;
-            const fwdOk = fBase && (sAB === null || (fBase === "O" ? sAB === 0 : isStrongPos(sAB, 3)));
-            const fwdGroup = fwdOk ? fBase : null;
+            const fwdGroup = fBase && (sAB === null || (fBase === "O" ? sAB === 0 : isStrongPos(sAB, 3))) ? fBase : null;
             if (neonateFwdOnly) {
               if (fwdGroup) { aboStatus = "valid"; aboGroup = fwdGroup; aboNote = "Neonate forward-only"; }
               else {
@@ -292,19 +372,15 @@
           weakDStatus = "invalid"; fieldErrors.weakDControl = true; weakDNote = "Control ≥ 1+ — Invalid (additional investigation required)";
           addIssue(issues, "ERROR", "Weak D Testing", "Weak D Diluent Control reacted positive (≥ 1+) — unable to determine Rh (D); test is Invalid. Additional investigation required.", wdTarget("control"));
         } else {
-          weakDConCcStatus = CE.evaluateCheckCell({
-            isNeg: true, isPos: false, ccRaw: wd.controlCc, loc: "Weak D Testing", issues, target: wdTarget("controlCc"),
-            missingMsg: "Check Cells (CC ≥ 2+) are required for the negative Weak D Diluent Control tube.",
-            lowMsg: "Weak D Diluent Control Check Cells are not ≥ 2+ — test is invalid and both Anti-D and Control tubes must be repeated from the beginning.",
-            onInvalid: () => { fieldErrors.weakDControlCc = true; },
+          const checkWdCc = (name, ccRaw, key, phase) => CE.evaluateCheckCell({
+            isNeg: true, isPos: false, ccRaw, loc: "Weak D Testing", issues, target: wdTarget(phase),
+            missingMsg: `Check Cells (CC ≥ 2+) are required for the negative Weak D ${name} tube.`,
+            lowMsg: `Weak D ${name} Check Cells are not ≥ 2+ — test is invalid and both Anti-D and Control tubes must be repeated from the beginning.`,
+            onInvalid: () => { fieldErrors[key] = true; },
           });
+          weakDConCcStatus = checkWdCc("Diluent Control", wd.controlCc, "weakDControlCc", "controlCc");
           if (sWdD === 0) {
-            weakDDCcStatus = CE.evaluateCheckCell({
-              isNeg: true, isPos: false, ccRaw: wd.antiDCc, loc: "Weak D Testing", issues, target: wdTarget("antiDCc"),
-              missingMsg: "Check Cells (CC ≥ 2+) are required for the negative Weak D Anti-D tube.",
-              lowMsg: "Weak D Anti-D Check Cells are not ≥ 2+ — test is invalid and both Anti-D and Control tubes must be repeated from the beginning.",
-              onInvalid: () => { fieldErrors.weakDAntiDCc = true; },
-            });
+            weakDDCcStatus = checkWdCc("Anti-D", wd.antiDCc, "weakDAntiDCc", "antiDCc");
             [weakDStatus, weakDNote] = (weakDConCcStatus === "valid" && weakDDCcStatus === "valid") ? ["negative", "D antigen absent — Report Rh (D) Negative"]
               : (weakDConCcStatus === "invalid_low" || weakDDCcStatus === "invalid_low") ? ["invalid", "CC < 2+ — Invalid; repeat both tubes"]
               : ["cc_missing", "Check Cells (≥ 2+) required on negative tube(s)"];
@@ -573,24 +649,23 @@
         let compat = "Pending"; const reasons = [], warnings = [];
         if (aboCheck.status === "compatible_non_identical") warnings.push(aboCheck.message);
         const xmCcStatus = CE.getCheckCellStatus(reactions);
-        if (xmInvalid || pInv.length > 0 || pCc.length > 0 || aboCheck.status === "invalid") {
+        const isInvalidBranch = xmInvalid || pInv.length > 0 || pCc.length > 0 || aboCheck.status === "invalid";
+        const isIncompatBranch = !isInvalidBranch && (aboCheck.status === "abo_incompatible" || xmPos || pPos.length > 0);
+        if ((isInvalidBranch || isIncompatBranch || (isIsMethod && isIneligibleBlockers.length > 0)) && aboCheck.status === "missing") warnings.push(aboCheck.message);
+        if ((isInvalidBranch || isIncompatBranch) && isIsMethod && isIneligibleBlockers.length > 0) warnings.push("IS XM Ineligible — IAT Required");
+        if (isInvalidBranch) {
           compat = "Invalid";
-          if (aboCheck.status === "missing") warnings.push(aboCheck.message);
-          if (isIsMethod && isIneligibleBlockers.length > 0) warnings.push("IS XM Ineligible — IAT Required");
           if (aboCheck.status === "invalid") reasons.push(aboCheck.message);
           if (xmInvalid) reasons.push(xmCcStatus === "missing" ? "XM Check Cells Required" : isIsMethod ? "Invalid IS XM Grade" : "Invalid XM / Check Cells < 2+");
           if (pCc.length > 0) reasons.push(`Phenotype CC required (${pCc.map(p => p.antigen).join(", ")})`);
           if (pInv.length > 0) reasons.push(`Phenotype QC/CC invalid (${pInv.map(p => p.antigen).join(", ")})`);
-        } else if (aboCheck.status === "abo_incompatible" || xmPos || pPos.length > 0) {
+        } else if (isIncompatBranch) {
           compat = "No";
-          if (aboCheck.status === "missing") warnings.push(aboCheck.message);
-          if (isIsMethod && isIneligibleBlockers.length > 0) warnings.push("IS XM Ineligible — IAT Required");
           if (aboCheck.status === "abo_incompatible") reasons.push("ABO Incompatible");
           if (xmPos) reasons.push(isIsMethod ? "IS XM Reactive" : "XM Reactive");
           if (pPos.length > 0) { reasons.push(`Donor Ag+ (${pPos.map(p => p.antigen).join(", ")})`); if (!isIsMethod && !hasXmEntry) warnings.push("Per SOP, also perform IAT XM even when donor is Ag+"); }
         } else if (isIsMethod && isIneligibleBlockers.length > 0) {
           compat = "Invalid"; reasons.push("IS XM Not Eligible — IAT Required");
-          if (aboCheck.status === "missing") warnings.push(aboCheck.message);
         } else if (!xmNeg || pPend.length > 0 || aboCheck.status === "missing" || (isIsMethod && isPendingReasons.length > 0)) {
           compat = "Pending";
           if (aboCheck.status === "missing") { const mPt = !String(patientAboRh || "").trim(), mDn = !String(unit.aboRh || "").trim(); reasons.push(mPt && mDn ? "Patient & Donor ABO/Rh required" : mPt ? "Patient ABO/Rh required" : "Donor ABO/Rh required"); }
@@ -612,30 +687,40 @@
 
     hasAnyDatEntry(dat) {
       if (!dat || typeof dat !== "object") return false;
-      const vals = [dat.poly?.imm, dat.poly?.fiveMin, dat.poly?.cc, dat.saline?.imm, dat.saline?.fiveMin, dat.igg?.imm, dat.igg?.cc, dat.c3?.imm, dat.c3?.fiveMin, dat.c3?.cc];
-      return Boolean(dat.diffPerformed) || vals.some(v => !Config.NOT_TESTED_GRADES.has(lowTrim(v)));
+      const { poly, saline, igg, c3 } = dat;
+      return Boolean(dat.diffPerformed) || [
+        poly?.imm, poly?.fiveMin, poly?.cc,
+        saline?.imm, saline?.fiveMin,
+        igg?.imm, igg?.cc,
+        c3?.imm, c3?.fiveMin, c3?.cc,
+      ].some(v => !Config.NOT_TESTED_GRADES.has(lowTrim(v)));
     },
     evaluateDat(caseState, issues) {
-      const d = caseState.dat || makeEmptyDat(), poly = d.poly || {}, sal = d.saline || {}, igg = d.igg || {}, c3 = d.c3 || {};
+      const d = caseState.dat || makeEmptyDat();
+      const poly = d.poly || {}, sal = d.saline || {}, igg = d.igg || {}, c3 = d.c3 || {};
       const fieldErrors = {};
       const CELL_IDS = { poly: "POLY", saline: "SAL", igg: "IGG", c3: "C3" };
       const datTarget = (rowType, phase) => ({ tab: "dat", scope: "dat", rowType, cellId: CELL_IDS[rowType], phase });
       const parse = (raw, key, loc, rowType, phase) => {
         const s = CE.parseReactionStrength(raw);
-        if (s === "invalid") { fieldErrors[key] = true; CE.validateReactionGrade(raw, loc, issues, datTarget(rowType, phase)); }
+        if (s === "invalid") {
+          fieldErrors[key] = true;
+          CE.validateReactionGrade(raw, loc, issues, datTarget(rowType, phase));
+        }
         return s;
       };
-
-      const sPolyImm = parse(poly.imm, "polyImm", "DAT Polyspecific [Immediate]", "poly", "imm");
-      const sPoly5 = parse(poly.fiveMin, "polyFiveMin", "DAT Polyspecific [Five Minutes]", "poly", "fiveMin");
-      const sPolyCc = parse(poly.cc, "polyCc", "DAT Polyspecific [Check Cells]", "poly", "cc");
-      const sSalImm = parse(sal.imm, "salImm", "DAT Saline Control [Immediate]", "saline", "imm");
-      const sSal5 = parse(sal.fiveMin, "salFiveMin", "DAT Saline Control [Five Minutes]", "saline", "fiveMin");
-      const sIggImm = parse(igg.imm, "iggImm", "Differential DAT Anti-IgG [Immediate]", "igg", "imm");
-      const sIggCc = parse(igg.cc, "iggCc", "Differential DAT Anti-IgG [Check Cells]", "igg", "cc");
-      const sC3Imm = parse(c3.imm, "c3Imm", "Differential DAT Anti-C3 [Immediate]", "c3", "imm");
-      const sC35 = parse(c3.fiveMin, "c3FiveMin", "Differential DAT Anti-C3 [Five Minutes]", "c3", "fiveMin");
-      const sC3Cc = parse(c3.cc, "c3Cc", "Differential DAT Anti-C3 [Check Cells]", "c3", "cc");
+      const [sPolyImm, sPoly5, sPolyCc, sSalImm, sSal5, sIggImm, sIggCc, sC3Imm, sC35, sC3Cc] = [
+        [poly.imm, "polyImm", "DAT Polyspecific [Immediate]", "poly", "imm"],
+        [poly.fiveMin, "polyFiveMin", "DAT Polyspecific [Five Minutes]", "poly", "fiveMin"],
+        [poly.cc, "polyCc", "DAT Polyspecific [Check Cells]", "poly", "cc"],
+        [sal.imm, "salImm", "DAT Saline Control [Immediate]", "saline", "imm"],
+        [sal.fiveMin, "salFiveMin", "DAT Saline Control [Five Minutes]", "saline", "fiveMin"],
+        [igg.imm, "iggImm", "Differential DAT Anti-IgG [Immediate]", "igg", "imm"],
+        [igg.cc, "iggCc", "Differential DAT Anti-IgG [Check Cells]", "igg", "cc"],
+        [c3.imm, "c3Imm", "Differential DAT Anti-C3 [Immediate]", "c3", "imm"],
+        [c3.fiveMin, "c3FiveMin", "Differential DAT Anti-C3 [Five Minutes]", "c3", "fiveMin"],
+        [c3.cc, "c3Cc", "Differential DAT Anti-C3 [Check Cells]", "c3", "cc"],
+      ].map(args => parse(...args));
 
       const hasAnyPoly = [sPolyImm, sPoly5, sPolyCc, sSalImm, sSal5].some(s => s !== null);
       const hasAnyDiffEntry = [sIggImm, sIggCc, sC3Imm, sC35, sC3Cc].some(s => s !== null);
@@ -643,6 +728,12 @@
 
       let polyStatus = "awaiting", polyNote = "Enter Immediate Poly & Saline Control", salStatus = "awaiting", polyCcStatus = "not_required";
       let polyFiveMinNeeded = false, polyCcNeeded = false, diffIndicated = false, salinePositive = false;
+      const flagSalinePos = (when, fieldKey, phase, detail) => {
+        salinePositive = true; salStatus = "positive"; polyStatus = "saline_positive"; fieldErrors[fieldKey] = true;
+        polyNote = `Saline Control positive at ${when} — Unable to report`;
+        addIssue(issues, "ERROR", "DAT (Saline Control)", `Saline Control reacted positive at ${when} — ${detail}`, datTarget("saline", phase));
+        CE.evaluateCheckCell({ isNeg: false, isPos: true, ccRaw: poly.cc, loc: "DAT (Check Cells)", issues, target: datTarget("poly", "cc"), unnecMsg: "Check Cells are not required when Saline Control is positive." });
+      };
       if (hasAnyPoly) {
         if ([sPolyImm, sPoly5, sPolyCc, sSalImm, sSal5].includes("invalid")) {
           polyStatus = "invalid_grade"; polyNote = "Invalid reaction grade entered";
@@ -654,12 +745,7 @@
           polyNote = sPolyImm === null ? "Missing Polyspecific Immediate" : "Missing Saline Control Immediate";
           addIssue(issues, "ERROR", "DAT (Immediate)", "Both Polyspecific AHG and Saline Control Immediate results are required.", { ...miss[0], extraTargets: miss.slice(1) });
         } else if (isPosStrength(sSalImm)) {
-          salinePositive = true; salStatus = "positive"; polyStatus = "saline_positive"; fieldErrors.salImm = true;
-          polyNote = "Saline Control positive at Immediate — Unable to report";
-          addIssue(issues, "ERROR", "DAT (Saline Control)",
-            "Saline Control reacted positive at Immediate — confirm reagents and sample were added to the correct tubes. Repeat if error suspected; otherwise report DAT as 'Unable to report'. No additional testing required.",
-            datTarget("saline", "imm"));
-          CE.evaluateCheckCell({ isNeg: false, isPos: true, ccRaw: poly.cc, loc: "DAT (Check Cells)", issues, target: datTarget("poly", "cc"), unnecMsg: "Check Cells are not required when Saline Control is positive." });
+          flagSalinePos("Immediate", "salImm", "imm", "confirm reagents and sample were added to the correct tubes. Repeat if error suspected; otherwise report DAT as 'Unable to report'. No additional testing required.");
         } else if (isPosStrength(sPolyImm)) {
           salStatus = "negative"; polyStatus = "positive_imm"; diffIndicated = true;
           polyNote = "Positive at Immediate (Saline Control 0) — Proceed to Differential DAT";
@@ -680,10 +766,7 @@
             polyNote = sPoly5 === null ? "Missing Poly 5-Minute result" : "Missing Saline Control 5-Minute result";
             addIssue(issues, "ERROR", "DAT (5-Minute RT)", "Saline Control must be incubated and read in parallel with Polyspecific AHG at 5 minutes.", datTarget(sPoly5 === null ? "poly" : "saline", "fiveMin"));
           } else if (isPosStrength(sSal5)) {
-            salinePositive = true; salStatus = "positive"; polyStatus = "saline_positive"; fieldErrors.salFiveMin = true;
-            polyNote = "Saline Control positive at 5 minutes — Unable to report";
-            addIssue(issues, "ERROR", "DAT (Saline Control)", "Saline Control reacted positive at 5 minutes — confirm no procedural error (repeat if suspected); if no error suspected, report DAT as 'Unable to report'. No additional testing required.", datTarget("saline", "fiveMin"));
-            CE.evaluateCheckCell({ isNeg: false, isPos: true, ccRaw: poly.cc, loc: "DAT (Check Cells)", issues, target: datTarget("poly", "cc"), unnecMsg: "Check Cells are not required when Saline Control is positive." });
+            flagSalinePos("5 minutes", "salFiveMin", "fiveMin", "confirm no procedural error (repeat if suspected); if no error suspected, report DAT as 'Unable to report'. No additional testing required.");
           } else if (isPosStrength(sPoly5)) {
             salStatus = "negative"; polyStatus = "positive_5min"; diffIndicated = true;
             polyNote = "Positive at 5 minutes (Saline Control 0) — Proceed to Differential DAT";
@@ -874,7 +957,7 @@
       if (isInitialPanel && cells.length < 3) addIssue(issues, "WARNING", panelLabel, `Initial panel has only ${cells.length} cell(s); Rule of 3 cannot be met on this panel alone.`, blockTarget);
     },
 
-    recordExclusionMark(st, cell, ag, lotNumber, label, isFollowup, markings, onDup, onExcluded) {
+    recordExclusionMark(st, cell, ag, lotNumber, label, isFollowup, markings, onDup, onExcluded, { stopWhenExcluded = false, sourceKey = "", onContributed = null } = {}) {
       const mark = CE.determineZygosity(cell, ag);
       if (!mark) return null;
       const donorKey = CE.getDonorDedupKey(cell, lotNumber);
@@ -883,35 +966,58 @@
         onDup?.(label);
         return null;
       }
-      markings[cell.cellId][ag] = mark;
+      const contributed = !st.excluded && CE.canMarkContribute(st.ruleObj, mark, st.homoCells.length, st.heteroCells.length);
+      if (!stopWhenExcluded || contributed) markings[cell.cellId][ag] = mark;
       if (!st.excluded) {
         st.seenDonorKeys.add(donorKey);
         if (mark === "X") { st.homoCells.push(label); if (isFollowup) st.followupHomoCells.push(label); }
         else { st.heteroCells.push(label); if (isFollowup) st.followupHeteroCells.push(label); }
         if (isFollowup) st.followupAllCells.push(label);
-        if (CE.isAntigenExcluded(st)) { st.excluded = true; onExcluded?.(); }
+        st.exclusionRecords.push({ sourceKey, cellId: String(cell.cellId), label, mark, isFollowup });
+        if (CE.isAntigenExcluded(st)) {
+          st.excluded = true;
+          st.contributingRecords = CE.getContributingExclusionRecords(st.ruleObj, st.exclusionRecords, true);
+          if (stopWhenExcluded) CE.pruneMarkingsToRecords(markings, ag, st.contributingRecords, sourceKey);
+          onExcluded?.(st.contributingRecords);
+        } else if (contributed) {
+          onContributed?.();
+        }
       }
       return mark;
     },
     evaluateInitialPanelExclusions(initialCells, antigens, settings, panelLotNumber = "PANEL") {
-      const states = {}, initialMarkings = {};
-      antigens.forEach(ag => {
+      const states = {};
+      const initialMarkings = {};
+      for (const ag of antigens) {
         states[ag] = {
-          antigen: ag, ruleObj: CE.getEffectiveRule(ag, settings).rule,
-          homoCells: [], heteroCells: [], followupHomoCells: [], followupHeteroCells: [], followupAllCells: [],
-          seenDonorKeys: new Set(), duplicateDonorsSkipped: [], excluded: false, excludedOnSource: null, excludedByCells: [],
+          antigen: ag,
+          ruleObj: CE.getEffectiveRule(ag, settings).rule,
+          homoCells: [],
+          heteroCells: [],
+          followupHomoCells: [],
+          followupHeteroCells: [],
+          followupAllCells: [],
+          exclusionRecords: [],
+          contributingRecords: null,
+          seenDonorKeys: new Set(),
+          duplicateDonorsSkipped: [],
+          excluded: false,
+          excludedOnSource: null,
+          excludedByCells: [],
         };
-      });
-      initialCells.forEach(c => { initialMarkings[c.cellId] = {}; });
-      antigens.forEach(ag => {
+      }
+      for (const c of initialCells) initialMarkings[c.cellId] = {};
+      const validNegCells = initialCells.filter(c => CE.isCellValidNegative(c.reactions));
+      for (const ag of antigens) {
         const st = states[ag];
-        for (const cell of initialCells) {
-          if (!CE.isCellValidNegative(cell.reactions) || (settings.stopMarkingWhenExcluded && st.excluded)) continue;
-          CE.recordExclusionMark(st, cell, ag, panelLotNumber, cell.cellId, false, initialMarkings, null, () => {
-            st.excludedOnSource = "Antibody Panel"; st.excludedByCells = [...st.homoCells, ...st.heteroCells];
-          });
+        for (const cell of validNegCells) {
+          if (settings.stopMarkingWhenExcluded && st.excluded) break;
+          CE.recordExclusionMark(st, cell, ag, panelLotNumber, cell.cellId, false, initialMarkings, null, (contributing) => {
+            st.excludedOnSource = "Antibody Panel";
+            st.excludedByCells = contributing.map(r => r.label);
+          }, { stopWhenExcluded: Boolean(settings.stopMarkingWhenExcluded), sourceKey: "panel" });
         }
-      });
+      }
       return { states, initialMarkings };
     },
     resolveActiveComboIndex(matchingCombos, selectedCombo, selectedComboIndex) {
@@ -972,41 +1078,41 @@
       }
       return { hasAnyTested, circled, lowFreqInitial, suspected, matchingCombos, activeComboIndex, unexplainedPos };
     },
-    recordRo3Cell(r, cell, ag, others, label, donorKey, isFollowup, addedPos, addedNeg) {
-      const expr = CE.normalizeAntigenVal(cell.antigens?.[ag]);
-      if ((!isFollowup || r.allPos.length < 3) && CE.isCellValidPositive(cell.reactions) && expr === "+") {
-        if (others.length === 0 || others.every(o => CE.normalizeAntigenVal(cell.antigens?.[o]) === "0")) {
-          if (r.posDonorKeys.has(donorKey)) r.duplicateDonorsSkipped.push(label);
-          else { r.posDonorKeys.add(donorKey); (isFollowup ? r.followupPosCells : r.posCells).push(label); addedPos?.push(label); }
-        }
-      } else if ((!isFollowup || r.allNeg.length < 3) && CE.isCellValidNegative(cell.reactions) && expr === "0") {
-        if (r.negDonorKeys.has(donorKey)) r.duplicateDonorsSkipped.push(label);
-        else { r.negDonorKeys.add(donorKey); (isFollowup ? r.followupNegCells : r.negCells).push(label); addedNeg?.push(label); }
-      }
-    },
+    recordRo3Cell: (r, cell, ag, others, label, donorKey, isFollowup, addedPos, addedNeg) =>
+      recordRo3WithClass(r, cell, ag, others, label, donorKey, isFollowup, addedPos, addedNeg, classifyRow(cell.reactions)),
     initializeRuleOf3(initialCells, panelLotNumber, suspected) {
+      if (!suspected.length) return {};
+      const classes = initialCells.map(c => classifyRow(c.reactions));
       return Object.fromEntries(suspected.map(ag => {
         const others = suspected.filter(o => o !== ag);
         const r = {
-          posCells: [], negCells: [], followupPosCells: [], followupNegCells: [], posDonorKeys: new Set(), negDonorKeys: new Set(), duplicateDonorsSkipped: [],
+          posCells: [], negCells: [], followupPosCells: [], followupNegCells: [],
+          posDonorKeys: new Set(), negDonorKeys: new Set(), duplicateDonorsSkipped: [],
           get allPos() { return [...this.posCells, ...this.followupPosCells]; },
           get allNeg() { return [...this.negCells, ...this.followupNegCells]; },
           get met() { return this.allPos.length >= 3 && this.allNeg.length >= 3; },
         };
-        initialCells.forEach(c => CE.recordRo3Cell(r, c, ag, others, c.cellId, CE.getDonorDedupKey(c, panelLotNumber), false));
+        initialCells.forEach((c, i) => {
+          if (classes[i]) recordRo3WithClass(r, c, ag, others, c.cellId, CE.getDonorDedupKey(c, panelLotNumber), false, null, null, classes[i]);
+        });
         return [ag, r];
       }));
     },
-    evaluateFollowupExclusionsAndRo3(blockMeta, blockCells, antigens, states, ro3, suspected, followupTracking, settings) {
+    evaluateFollowupExclusionsAndRo3(blockMeta, blockCells, antigens, states, ro3, suspected, followupTracking, settings, sourceKey = `followup:${blockMeta.lotNumber || ""}`) {
       const suspectedSet = new Set(suspected), res = emptyFollowup();
-      blockCells.forEach(c => { res.markings[c.cellId] = {}; });
-      antigens.forEach(ag => {
+      const classes = blockCells.map(c => classifyRow(c.reactions));
+      const validNeg = [], validPos = [];
+      blockCells.forEach((c, i) => {
+        res.markings[c.cellId] = {};
+        if (classes[i] === "neg") validNeg.push(c);
+        else if (classes[i] === "pos") validPos.push(c);
+      });
+      for (const ag of antigens) {
         const st = states[ag];
-        if (!st || (settings.stopMarkingWhenExcluded && st.excluded)) return;
+        if (!st || (settings.stopMarkingWhenExcluded && st.excluded)) continue;
         if (!(st.seenDonorKeys instanceof Set)) st.seenDonorKeys = new Set();
         if (!Array.isArray(st.duplicateDonorsSkipped)) st.duplicateDonorsSkipped = [];
-        for (const c of blockCells) {
-          if (!CE.isCellValidNegative(c.reactions)) continue;
+        for (const c of validNeg) {
           const lbl = `${blockMeta.lotNumber}-${c.cellId}`;
           if (suspectedSet.has(ag)) {
             const mark = CE.determineZygosity(c, ag);
@@ -1017,33 +1123,43 @@
             continue;
           }
           if (settings.stopMarkingWhenExcluded && st.excluded) break;
-          const wasExcl = st.excluded;
-          const mark = CE.recordExclusionMark(st, c, ag, blockMeta.lotNumber, lbl, true, res.markings,
+          CE.recordExclusionMark(st, c, ag, blockMeta.lotNumber, lbl, true, res.markings,
             (dup) => { const arr = (res.duplicateExclusionDonors[ag] ||= []); if (!arr.includes(dup)) arr.push(dup); },
-            () => {
+            (contributing) => {
               st.excludedOnSource = `${blockMeta.name} (${blockMeta.lotNumber})`;
-              const used = CE.getQualifyingFollowupCells(st);
+              const used = contributing.filter(r => r.isFollowup).map(r => r.label);
               st.excludedByCells = used; res.newlyRuledOut[ag] = used;
               followupTracking[ag] = { cells: used, complete: true, conflict: false };
+            },
+            {
+              stopWhenExcluded: Boolean(settings.stopMarkingWhenExcluded),
+              sourceKey,
+              onContributed: () => {
+                const partial = CE.getQualifyingFollowupCells(st);
+                if (partial.length > 0) {
+                  followupTracking[ag] = { cells: partial, complete: false, conflict: false };
+                  (res.partialContributed[ag] ||= []).push(lbl);
+                }
+              },
             }
           );
-          if (mark && !wasExcl && !st.excluded) {
-            const partial = CE.getQualifyingFollowupCells(st);
-            if (partial.length > 0 && CE.doesMarkAdvanceRule(st.ruleObj, mark)) {
-              followupTracking[ag] = { cells: partial, complete: false, conflict: false };
-              (res.partialContributed[ag] ||= []).push(lbl);
-            }
-          }
         }
         if (res.newlyRuledOut[ag]) delete res.partialContributed[ag];
-      });
-      if (suspected.length > 0) blockCells.forEach(c => { if (CE.isCellValidPositive(c.reactions) && !suspected.some(ag => CE.normalizeAntigenVal(c.antigens?.[ag]) === "+")) res.unexplainedPos.push(`${blockMeta.lotNumber}-${c.cellId}`); });
-      suspected.forEach(ag => {
-        const r = ro3[ag]; if (!r || r.met) return;
+      }
+      if (suspected.length > 0) {
+        for (const c of validPos) {
+          if (!suspected.some(ag => CE.normalizeAntigenVal(c.antigens?.[ag]) === "+")) res.unexplainedPos.push(`${blockMeta.lotNumber}-${c.cellId}`);
+        }
+      }
+      for (const ag of suspected) {
+        const r = ro3[ag];
+        if (!r || r.met) continue;
         const others = suspected.filter(o => o !== ag), addedPos = [], addedNeg = [];
-        blockCells.forEach(c => CE.recordRo3Cell(r, c, ag, others, `${blockMeta.lotNumber}-${c.cellId}`, CE.getDonorDedupKey(c, blockMeta.lotNumber), true, addedPos, addedNeg));
+        blockCells.forEach((c, i) => {
+          if (classes[i]) recordRo3WithClass(r, c, ag, others, `${blockMeta.lotNumber}-${c.cellId}`, CE.getDonorDedupKey(c, blockMeta.lotNumber), true, addedPos, addedNeg, classes[i]);
+        });
         if (addedPos.length > 0 || addedNeg.length > 0) res.ro3Additions[ag] = { pos: addedPos, neg: addedNeg };
-      });
+      }
       return res;
     },
     runInvestigation(caseState, library, settings) {
@@ -1193,14 +1309,40 @@
       const ro3 = CE.initializeRuleOf3(panelLotValid ? initialCells : [], panelLot.lotNumber, suspected), followupTracking = {}, contradictions = [];
       let screenFollowup = emptyFollowup();
       if (hasAnyTested && screenLotValid && screenLot && screenCells.length > 0) {
-        screenFollowup = CE.evaluateFollowupExclusionsAndRo3(screenLot, screenCells, antigens, states, ro3, suspected, followupTracking, settings);
+        screenFollowup = CE.evaluateFollowupExclusionsAndRo3(screenLot, screenCells, antigens, states, ro3, suspected, followupTracking, settings, "screen");
         contradictions.push(...screenFollowup.contradictions.map(c => ({ ...c, sourceType: "screen" })));
       }
       const selectedCellResults = preparedSelectedBlocks.map(ps => {
-        const ev = (hasAnyTested && ps.lotValid) ? CE.evaluateFollowupExclusionsAndRo3(ps.block, ps.cells, antigens, states, ro3, suspected, followupTracking, settings) : emptyFollowup();
+        const ev = (hasAnyTested && ps.lotValid) ? CE.evaluateFollowupExclusionsAndRo3(ps.block, ps.cells, antigens, states, ro3, suspected, followupTracking, settings, `sc:${ps.block.id}`) : emptyFollowup();
         contradictions.push(...ev.contradictions.map(c => ({ ...c, sourceType: "sc", scId: ps.block.id })));
         return { id: ps.block.id, block: ps.block, method: ps.method, phases: ps.phases, expDate: ps.expDate, cells: ps.cells, lotValid: ps.lotValid, ...ev };
       });
+      const followupEntries = [
+        ...(hasAnyTested && screenLotValid && screenLot && screenCells.length > 0 ? [{ sourceKey: "screen", ev: screenFollowup }] : []),
+        ...selectedCellResults.map(sc => ({ sourceKey: `sc:${sc.id}`, ev: sc })),
+      ];
+      for (const ag of antigens) {
+        const st = states[ag];
+        if (!st?.excluded || !Array.isArray(st.contributingRecords)) continue;
+        const contribBySource = new Map();
+        for (const r of st.contributingRecords) {
+          let labels = contribBySource.get(r.sourceKey);
+          if (!labels) { labels = new Set(); contribBySource.set(r.sourceKey, labels); }
+          labels.add(r.label);
+        }
+        if (settings.stopMarkingWhenExcluded) {
+          CE.pruneMarkingsToRecords(initialMarkings, ag, st.contributingRecords, "panel");
+          for (const { sourceKey, ev } of followupEntries) CE.pruneMarkingsToRecords(ev.markings, ag, st.contributingRecords, sourceKey);
+        }
+        for (const { sourceKey, ev } of followupEntries) {
+          if (ev.partialContributed[ag]) {
+            const allowedLabels = contribBySource.get(sourceKey);
+            const kept = allowedLabels ? ev.partialContributed[ag].filter(lbl => allowedLabels.has(lbl)) : [];
+            if (kept.length > 0) ev.partialContributed[ag] = kept;
+            else delete ev.partialContributed[ag];
+          }
+        }
+      }
       const skippedDups = new Set();
       antigens.forEach(ag => (states[ag]?.duplicateDonorsSkipped || []).forEach(lbl => skippedDups.add(lbl)));
       if (skippedDups.size > 0) addIssue(issues, "WARNING", "Exclusion Donor Deduplication", `Duplicate donor cell(s) (${[...skippedDups].join(", ")}) were not double-counted toward antibody exclusions.`, { tab: "investigation", id: "initialAntigramContainer" });

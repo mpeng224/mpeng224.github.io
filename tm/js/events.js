@@ -11,6 +11,8 @@
   const showSaveToast = (saved, okMsg, warnMsg) => UI.showToast(saved ? okMsg : warnMsg, saved ? "ok" : "warn");
   const confirmDanger = (title, msg, confirmText, onProceed, onCancel = null) =>
     UI.openConfirm(title, msg, onProceed, { confirmText, confirmClass: "btn-danger", onCancel });
+  const confirmIf = (cond, title, msg, confirmText, onProceed, onCancel = null) =>
+    cond ? confirmDanger(title, msg, confirmText, onProceed, onCancel) : onProceed();
   const clearAction = (hasData, title, msg, confirmText, clearFn, toastMsg, full = false) => {
     if (!hasData) return;
     confirmDanger(title, msg, confirmText, () => {
@@ -42,8 +44,15 @@
     const el = $("printTimestamp"); if (el) el.textContent = Store.ui.printTimestamp;
   };
   const captureRxnTarget = (el) => ({ scope: el.dataset.scope, rowType: el.dataset.rowType, cellId: el.dataset.cellId, phase: el.dataset.phase });
-  const findLiveRxn = (t) => !t ? null : $$(".rxn-input").find(el =>
-    el.dataset.scope === t.scope && el.dataset.rowType === t.rowType && el.dataset.cellId === t.cellId && el.dataset.phase === t.phase) || null;
+  const findLiveRxn = (t) => {
+    if (!t) return null;
+    const root = $(`tab-${Store.ui.activeTab}`) || document;
+    return $$(".rxn-input", root).find(el =>
+      el.dataset.scope === t.scope
+      && el.dataset.rowType === t.rowType
+      && el.dataset.cellId === t.cellId
+      && el.dataset.phase === t.phase) || null;
+  };
   const edgeOk = (el, isLeft) => {
     const s = el.selectionStart ?? 0, en = el.selectionEnd ?? 0, len = el.value?.length || 0;
     return (s === 0 && en === len) || (isLeft ? s === 0 : en === len);
@@ -54,11 +63,10 @@
     const prev = Store.caseState[`${role}Method`]; if (prev === nextMethod) return;
     const drop = Actions.willMethodChangeDropReactions(role, nextMethod);
     const apply = () => { isPanel ? Actions.setPanelMethod(nextMethod) : Actions.setScreenMethod(nextMethod); UI.render({ syncActive: true }); };
-    if (!drop.willDrop) { apply(); return; }
     const msg = drop.scope === "all"
       ? `Switching ${label} from ${prev} to ${nextMethod} changes the required cell concentration and will permanently clear all entered ${label}${isPanel ? " and Autocontrol" : ""} reactions. Continue?`
       : `Switching ${label} from ${prev} to ${nextMethod} will permanently clear entered reactions in removed phase(s): ${drop.droppedPhases.join(", ")}. Continue?`;
-    confirmDanger(`Switch ${label} Method?`, msg, "Switch & Clear", apply, () => UI.render({ syncActive: true }));
+    confirmIf(drop.willDrop, `Switch ${label} Method?`, msg, "Switch & Clear", apply, () => UI.render({ syncActive: true }));
   }
 
   function handleLotChange(role, nextLotId) {
@@ -88,24 +96,21 @@
     const prev = Store.caseState.crossmatch?.method || "LISS"; if (prev === nextMethod) return;
     const drop = Actions.willXmMethodChangeDropReactions(nextMethod);
     const apply = () => { Actions.setCrossmatchMethod(nextMethod); UI.render({ syncActive: true }); UI.showToast(`Switched crossmatch method to ${nextMethod}.`, "info"); };
-    if (drop.willDrop) {
-      confirmDanger("Switch Crossmatch Method?",
-        `Switching from ${prev} to ${nextMethod} will permanently clear entered crossmatch reactions in removed phase(s): ${drop.droppedPhases.join(", ")}. Continue?`,
-        "Switch & Clear Phases", apply, () => UI.render({ syncActive: true }));
-    } else apply();
+    confirmIf(drop.willDrop, "Switch Crossmatch Method?",
+      `Switching from ${prev} to ${nextMethod} will permanently clear entered crossmatch reactions in removed phase(s): ${drop.droppedPhases.join(", ")}. Continue?`,
+      "Switch & Clear Phases", apply, () => UI.render({ syncActive: true }));
   }
 
   function confirmRemoveDonor(unitId) {
     const s = Actions.getDonorUnitDataSummary(unitId); if (!s.exists) return;
     const doRem = () => { Actions.removeDonorUnit(unitId); UI.render({ syncActive: true }); UI.showToast("Removed donor unit.", "info"); };
-    if (!s.hasAnyData) { doRem(); return; }
     const label = s.unit.unitNumber.trim() || "this donor unit", parts = [];
     if (s.hasXm) parts.push("Crossmatch reactions");
     if (s.hasPheno) parts.push(`Red Cell Phenotyping results (${s.phenoAntigens.map(a => `Anti-${a}`).join(", ")})`);
     const msg = parts.length
       ? `${label} has ${parts.join(" and ")}. Removing it will permanently delete this donor unit from both Crossmatch and Red Cell Phenotyping.`
       : `Removing donor unit ${label} will permanently delete it from both Crossmatch and Red Cell Phenotyping.`;
-    confirmDanger("Remove Donor Unit?", msg, "Remove Donor", doRem);
+    confirmIf(s.hasAnyData, "Remove Donor Unit?", msg, "Remove Donor", doRem);
   }
 
   function resizeEdCells(target, onCancelRevert = null) {
@@ -119,11 +124,9 @@
       Store.libraryUi.editorDirty = true; UI.render({ syncActive: true });
     };
     const pop = count < draft.cells.length ? draft.cells.slice(count).filter(cellRowHasData).length : 0;
-    if (pop > 0) {
-      confirmDanger("Remove Antigram Row(s)?",
-        `Reducing the cell count from ${draft.cells.length} to ${count} will permanently discard entered donor/antigen data in ${pop} row(s). Continue?`,
-        "Discard Row(s)", apply, () => { onCancelRevert?.(); UI.render({ syncActive: true }); });
-    } else apply();
+    confirmIf(pop > 0, "Remove Antigram Row(s)?",
+      `Reducing the cell count from ${draft.cells.length} to ${count} will permanently discard entered donor/antigen data in ${pop} row(s). Continue?`,
+      "Discard Row(s)", apply, () => { onCancelRevert?.(); UI.render({ syncActive: true }); });
   }
 
   function importCaseJsonText(text) {
@@ -134,11 +137,9 @@
         try { if (Store.ui.activeTab === "settings") UI.switchTab("type-screen"); Actions.importCasePayload(parsed); }
         catch (err) { UI.showToast(`Case import failed: ${err.message}`, "err"); }
       };
-      if (Actions.hasUnsavedCaseData()) {
-        confirmDanger("Replace Current Case With Imported JSON?",
-          "You have active case data entered. Importing this case file will replace all current patient details, ABO/Rh typing, reactions, Selected Cells, phenotypes, crossmatch units, and DAT results.",
-          "Replace & Import", run);
-      } else run();
+      confirmIf(Actions.hasUnsavedCaseData(), "Replace Current Case With Imported JSON?",
+        "You have active case data entered. Importing this case file will replace all current patient details, ABO/Rh typing, reactions, Selected Cells, phenotypes, crossmatch units, and DAT results.",
+        "Replace & Import", run);
     } catch (err) { UI.showToast(`Case import failed: ${err.message}`, "err"); }
   }
 
@@ -227,10 +228,10 @@
     scRowToggle: (el, e) => { if (e.target.closest("input, label")) return; const { m } = UI.ensureScModalState(); toggleSet(m.checkedIds, el.dataset.id); UI.renderSelectedCellsModal(); },
     removeSc: (el) => {
       const scId = el.dataset.id, blk = (Store.caseState.selectedCells || []).find(s => s.id === scId);
-      const doRem = () => { Actions.removeSelectedCellsBlock(scId); UI.render(); UI.showToast("Removed Selected Cells block.", "info"); };
-      if (!Actions.hasSelectedBlockReactions(scId)) { doRem(); return; }
       const label = blk ? `${blk.name} (Lot ${blk.lotNumber})` : "this Selected Cells block";
-      confirmDanger("Remove Selected Cells Block?", `${label} has entered reaction results. Removing it will permanently delete those reactions from the investigation.`, "Remove Block", doRem);
+      confirmIf(Actions.hasSelectedBlockReactions(scId), "Remove Selected Cells Block?",
+        `${label} has entered reaction results. Removing it will permanently delete those reactions from the investigation.`, "Remove Block",
+        () => { Actions.removeSelectedCellsBlock(scId); UI.render(); UI.showToast("Removed Selected Cells block.", "info"); });
     },
     selectCombo: (el) => { Actions.selectAntibodyCombo((el.dataset.combo || "").split(",").map(s => s.trim()).filter(Boolean), Number(el.dataset.idx) || 0); UI.render(); },
     addPheno: () => { const ag = $("addPhenoSelect")?.value; if (ag) addPhenoBatch([ag], `Anti-${ag} phenotyping card is already displayed.`, () => `Added Anti-${ag} phenotyping card.`); },
@@ -239,16 +240,15 @@
     addLtPhenos: () => addPhenoBatch(Config.LONG_TERM_PHENOTYPE_ANTIGENS, "All Long-Term Transfusion Therapy antigens are already displayed.", a => `Added ${a.length} Long-Term Transfusion Therapy phenotyping card(s).`),
     removeAllPhenos: () => {
       if (!Actions.getLastInvestigationResult().phenoDisplayAntigens.length) return;
-      const exec = () => { Actions.removeAllPhenotypeCards(Actions.getLastInvestigationResult().suspected); UI.render(); UI.showToast("Removed all Red Cell Phenotyping cards.", "info"); };
-      if (Actions.hasAnyPhenotypeData()) {
-        confirmDanger("Remove All Phenotyping Cards?", "This will remove all Red Cell Phenotyping cards and clear their entered reagent, control, patient, and donor results.", "Remove All", exec);
-      } else exec();
+      confirmIf(Actions.hasAnyPhenotypeData(), "Remove All Phenotyping Cards?",
+        "This will remove all Red Cell Phenotyping cards and clear their entered reagent, control, patient, and donor results.", "Remove All",
+        () => { Actions.removeAllPhenotypeCards(Actions.getLastInvestigationResult().suspected); UI.render(); UI.showToast("Removed all Red Cell Phenotyping cards.", "info"); });
     },
     delPheno: (el) => {
-      const ag = el.dataset.ag, doRem = () => { Actions.removePhenotypeCard(ag, Actions.getLastInvestigationResult().suspected); UI.render(); UI.showToast(`Removed Anti-${ag} phenotyping card.`, "info"); };
-      if (Actions.hasPhenotypeCardData(ag)) {
-        confirmDanger(`Remove Anti-${ag} Phenotyping Card?`, `The Anti-${ag} card contains entered reagent, control, patient, or donor phenotyping data. Removing it will permanently clear these entries.`, "Remove Card", doRem);
-      } else doRem();
+      const ag = el.dataset.ag;
+      confirmIf(Actions.hasPhenotypeCardData(ag), `Remove Anti-${ag} Phenotyping Card?`,
+        `The Anti-${ag} card contains entered reagent, control, patient, or donor phenotyping data. Removing it will permanently clear these entries.`, "Remove Card",
+        () => { Actions.removePhenotypeCard(ag, Actions.getLastInvestigationResult().suspected); UI.render(); UI.showToast(`Removed Anti-${ag} phenotyping card.`, "info"); });
     },
     phenoAddDonor: (el) => {
       const u = Actions.addDonorUnit(); UI.render();
@@ -339,62 +339,67 @@
     },
   };
 
-  /* DATA-BIND HANDLER */
-  function handleBind(el, isChange) {
-    const [kind, a, b, c, d] = el.dataset.bind.split(":");
-    const v = el.type === "checkbox" ? el.checked : el.value;
-    if (kind === "pt") {
-      if (isChange !== (a === "specimenType" || a === "transfusedLast3Mo")) return;
-      Actions.setPatientField(a, v); UI.render();
-    } else if (kind === "weakD" && isChange) {
-      if (!v && Actions.hasWeakDReactions()) {
-        confirmDanger("Disable Weak D & Clear Reactions?", "Unchecking Weak D Testing will clear all entered Weak D Anti-D, Diluent Control, and Check Cell results. Continue?",
-          "Disable & Clear", () => { Actions.setWeakDPerformed(false); UI.render({ syncActive: true }); }, () => UI.render({ syncActive: true }));
-      } else { Actions.setWeakDPerformed(v); UI.render(); }
-    } else if (kind === "datDiff" && isChange) {
-      if (!v && Actions.hasDatDiffReactions()) {
-        confirmDanger("Disable Differential DAT & Clear Reactions?", "Unchecking Differential DAT will clear all entered monospecific Anti-IgG and Anti-C3 reactions. Continue?",
-          "Disable & Clear", () => { Actions.setDatDiffPerformed(false); UI.render({ syncActive: true }); }, () => UI.render({ syncActive: true }));
-      } else { Actions.setDatDiffPerformed(v); UI.render(); }
-    } else if (kind === "method" && isChange) handleMethodChange(a, v);
-    else if (kind === "lot" && isChange) handleLotChange(a, v);
-    else if (kind === "xmMethod" && isChange) handleXmMethodChange(v);
-    else if (kind === "xmHistory" && isChange) { Actions.setCrossmatchHistoryIrregularAb(v); UI.render(); }
-    else if (kind === "phenoMeta") { if (isChange === (b === "method")) { Actions.updatePhenotypeMeta(a, b, v); UI.render(); } }
-    else if (kind === "phenoCtrl" && !isChange) { Actions.updatePhenotypeControl(a, b, c, v); UI.render(); }
-    else if (kind === "phenoPrev" && isChange) { Actions.setPhenotypePreviouslyTyped(a, v); UI.render(); }
-    else if (kind === "phenoAutofill" && isChange && v) {
+  const toggleWithConfirm = (v, isChange, hasRxns, title, msg, setter) => {
+    if (!isChange) return;
+    if (!v && hasRxns()) confirmDanger(title, msg, "Disable & Clear", () => { setter(false); UI.render({ syncActive: true }); }, () => UI.render({ syncActive: true }));
+    else { setter(v); UI.render(); }
+  };
+  const BIND = {
+    pt: (v, ch, a) => { if (ch === (a === "specimenType" || a === "transfusedLast3Mo")) { Actions.setPatientField(a, v); UI.render(); } },
+    weakD: (v, ch) => toggleWithConfirm(v, ch, Actions.hasWeakDReactions, "Disable Weak D & Clear Reactions?", "Unchecking Weak D Testing will clear all entered Weak D Anti-D, Diluent Control, and Check Cell results. Continue?", Actions.setWeakDPerformed),
+    datDiff: (v, ch) => toggleWithConfirm(v, ch, Actions.hasDatDiffReactions, "Disable Differential DAT & Clear Reactions?", "Unchecking Differential DAT will clear all entered monospecific Anti-IgG and Anti-C3 reactions. Continue?", Actions.setDatDiffPerformed),
+    method: (v, ch, a) => ch && handleMethodChange(a, v),
+    lot: (v, ch, a) => ch && handleLotChange(a, v),
+    xmMethod: (v, ch) => ch && handleXmMethodChange(v),
+    xmHistory: (v, ch) => { if (ch) { Actions.setCrossmatchHistoryIrregularAb(v); UI.render(); } },
+    phenoMeta: (v, ch, a, b) => { if (ch === (b === "method")) { Actions.updatePhenotypeMeta(a, b, v); UI.render(); } },
+    phenoCtrl: (v, ch, a, b, c) => { if (!ch) { Actions.updatePhenotypeControl(a, b, c, v); UI.render(); } },
+    phenoPrev: (v, ch, a) => { if (ch) { Actions.setPhenotypePreviouslyTyped(a, v); UI.render(); } },
+    phenoAutofill: (v, ch, a) => {
+      if (!ch || !v) return;
       const info = Actions.autofillPhenotypeControls(a, v); if (!info) return;
       const { lot, chosenPos, chosenNeg, hetPos } = info; UI.render({ syncActive: true });
       const posTxt = chosenPos ? `Pos: ${lot.lotNumber}-${chosenPos.cellId}${CE.supportsHomozygosity(a) ? (hetPos ? " (het)" : " (homo — no het in lot)") : ""}` : `No ${a}+ cell in ${lot.lotNumber}`;
       const negTxt = chosenNeg ? `Neg: ${lot.lotNumber}-${chosenNeg.cellId}` : `No ${a}− cell in ${lot.lotNumber}`;
       UI.showToast(`Anti-${a} controls — ${posTxt} • ${negTxt}`, chosenPos && chosenNeg ? "ok" : "warn");
-    } else if (kind === "donor") { if (isChange === (b === "aboRh")) { Actions.updateDonorUnitField(a, b, v); UI.render(); } }
-    else if (kind === "scMethod" && isChange) { const { m } = UI.ensureScModalState(); m.method = v; m.lotId = ""; UI.renderSelectedCellsModal(); }
-    else if (kind === "scLot" && isChange) {
+    },
+    donor: (v, ch, a, b) => { if (ch === (b === "aboRh")) { Actions.updateDonorUnitField(a, b, v); UI.render(); } },
+    scMethod: (v, ch) => { if (ch) { const { m } = UI.ensureScModalState(); m.method = v; m.lotId = ""; UI.renderSelectedCellsModal(); } },
+    scLot: (v, ch) => {
+      if (!ch) return;
       const { m } = UI.ensureScModalState(); m.lotId = v;
       const lot = Store.library.find(l => l.id === v), add = lot ? UI.getExistingSelectedCellIds(lot, m.method) : new Set();
       m.checkedIds = new Set(lot ? lot.cells.filter(cell => !add.has(String(cell.cellId))).map(cell => String(cell.cellId)) : []);
       UI.renderSelectedCellsModal();
-    } else if (kind === "scChk" && isChange) { const { m } = UI.ensureScModalState(); v ? m.checkedIds.add(a) : m.checkedIds.delete(a); UI.renderSelectedCellsModal(); }
-    else if (kind === "settingsFilter" && !isChange) {
+    },
+    scChk: (v, ch, a) => { if (ch) { const { m } = UI.ensureScModalState(); v ? m.checkedIds.add(a) : m.checkedIds.delete(a); UI.renderSelectedCellsModal(); } },
+    settingsFilter: (v, ch) => {
+      if (ch) return;
       Store.settingsUi.filterText = v; const q = v.trim().toLowerCase();
       if (q) Config.SYSTEM_GROUPS.forEach(s => { if (s.name.toLowerCase().includes(q) || s.antigens.some(ag => ag.toLowerCase().includes(q))) Store.settingsUi.expandedSystems.add(s.name); });
       UI.render();
-    } else if (kind === "settingsModOnly" && isChange) {
+    },
+    settingsModOnly: (v, ch) => {
+      if (!ch) return;
       Store.settingsUi.modifiedOnly = v;
       if (v) Config.SYSTEM_GROUPS.forEach(s => { if (s.antigens.some(ag => CE.getEffectiveRule(ag, Store.settingsUi.draft).isModified)) Store.settingsUi.expandedSystems.add(s.name); });
       UI.render();
-    } else if (kind === "marking" && isChange) { Store.settingsUi.draft.stopMarkingWhenExcluded = v === "stop"; syncDirty(); UI.render(); }
-    else if (kind === "rbCount") {
+    },
+    marking: (v, ch) => { if (ch) { Store.settingsUi.draft.stopMarkingWhenExcluded = v === "stop"; syncDirty(); UI.render(); } },
+    rbCount: (v, ch, a, b, c, d) => {
       const n = Math.floor(Number(v)), rule = UI.getOrMaterializeDraftRule(a, b);
-      if (!rule?.pathways[Number(c)]?.[Number(d)] || ((!Number.isFinite(n) || n < 1) && !isChange)) return;
+      if (!rule?.pathways[Number(c)]?.[Number(d)] || ((!Number.isFinite(n) || n < 1) && !ch)) return;
       rule.pathways[Number(c)][Number(d)].count = Number.isFinite(n) ? Math.max(1, Math.min(20, n)) : 1;
       UI.applyDraftRule(a, b, rule); UI.render();
-    } else if (kind === "rbType" && isChange) {
-      const r = UI.getOrMaterializeDraftRule(a, b); if (r?.pathways[Number(c)]?.[Number(d)]) { r.pathways[Number(c)][Number(d)].type = v; UI.applyDraftRule(a, b, r); UI.render(); }
-    } else if (kind === "rbLowFreq" && isChange) { const r = UI.getOrMaterializeDraftRule(a, b); if (r) { r.lowFreq = v; UI.applyDraftRule(a, b, r); UI.render(); } }
-    else if (kind === "catPreset" && isChange) {
+    },
+    rbType: (v, ch, a, b, c, d) => {
+      if (!ch) return;
+      const r = UI.getOrMaterializeDraftRule(a, b);
+      if (r?.pathways[Number(c)]?.[Number(d)]) { r.pathways[Number(c)][Number(d)].type = v; UI.applyDraftRule(a, b, r); UI.render(); }
+    },
+    rbLowFreq: (v, ch, a, b) => { if (ch) { const r = UI.getOrMaterializeDraftRule(a, b); if (r) { r.lowFreq = v; UI.applyDraftRule(a, b, r); UI.render(); } } },
+    catPreset: (v, ch, a) => {
+      if (!ch) return;
       const cat = Config.RULE_CATEGORIES.find(x => x.id === a); if (!cat) return;
       const ex = cat.antigens.filter(ag => hasOwn(Store.settingsUi.draft.antigenOverrides || {}, ag));
       const runOr = (cond, title, msg, cTxt, cCls, fn) => cond ? UI.openConfirm(title, msg, fn, { confirmText: cTxt, confirmClass: cCls, onCancel: () => UI.render({ syncActive: true }) }) : fn();
@@ -419,7 +424,9 @@
           `This group has custom override(s) on ${ex.join(", ")}. Applying "${p.label}" to the group will replace those per-antigen overrides.`,
           "Overwrite Group Overrides", "btn-primary", () => { UI.applyDraftRule("category", cat.id, p.makeRule()); UI.render({ syncActive: true }); });
       }
-    } else if (kind === "sysQuick" && isChange && v) {
+    },
+    sysQuick: (v, ch, a) => {
+      if (!ch || !v) return;
       const sys = Config.SYSTEM_GROUPS.find(s => s.name === a); if (!sys) return;
       if (v === "__reset__") { sys.antigens.forEach(ag => { delete Store.settingsUi.draft.antigenOverrides[ag]; }); syncDirty(); UI.render({ syncActive: true }); UI.showToast(`Staged reset for ${sys.name} system.`, "info"); return; }
       const isGb = v === "follow_global", p = isGb ? null : Config.RULE_PRESETS.find(x => x.key === v); if (!isGb && !p) return;
@@ -428,28 +435,38 @@
       syncDirty(); UI.render({ syncActive: true });
       const lbl = isGb ? "Global rule" : `"${p.shortLabel}"`;
       UI.showToast(skip.length ? `Applied ${lbl} to ${app.join(", ")} (skipped non-allelic: ${skip.join(", ")}).` : `Applied ${lbl} to ${sys.name} system.`, "info");
-    } else if (kind === "agPreset" && isChange) {
+    },
+    agPreset: (v, ch, a) => {
+      if (!ch) return;
       if (v === "follow_global") { setFollowGlobal(a); syncDirty(); UI.render({ syncActive: true }); }
       else { const p = Config.RULE_PRESETS.find(x => x.key === v); if (p) { UI.applyDraftRule("antigen", a, p.makeRule()); UI.render({ syncActive: true }); } }
-    } else if (kind === "libSearch" && !isChange) { Store.libraryUi.search = v; UI.render(); }
-    else if (kind === "libType" && isChange) { Store.libraryUi.typeFilter = v; UI.render(); }
-    else if (kind === "libConc" && isChange) { Store.libraryUi.concFilter = v; UI.render(); }
-    else if (kind === "edMeta" && Store.libraryUi.editorDraft) {
+    },
+    libSearch: (v, ch) => { if (!ch) { Store.libraryUi.search = v; UI.render(); } },
+    libType: (v, ch) => { if (ch) { Store.libraryUi.typeFilter = v; UI.render(); } },
+    libConc: (v, ch) => { if (ch) { Store.libraryUi.concFilter = v; UI.render(); } },
+    edMeta: (v, ch, a) => {
+      const dr = Store.libraryUi.editorDraft; if (!dr) return;
       const isTypeConc = a === "type" || a === "concentration";
-      if (isChange !== (isTypeConc || a === "expDate")) return;
-      const dr = Store.libraryUi.editorDraft, prevT = dr.type, prevC = dr.concentration;
+      if (ch !== (isTypeConc || a === "expDate")) return;
+      const prevT = dr.type, prevC = dr.concentration;
       dr[a] = v; Store.libraryUi.editorDirty = true;
       if (isTypeConc && !Store.libraryUi.editingLotId) resizeEdCells(Utils.getDefaultRowCount(dr.type, dr.concentration), () => { dr.type = prevT; dr.concentration = prevC; });
       else UI.render();
-    } else if (kind === "edRowCount" && isChange) resizeEdCells(v);
-    else if (kind === "edClickCycle" && isChange) { Store.libraryUi.editorClickCycle = v; UI.render(); }
-    else if (kind === "edExtraAg" && isChange && Store.libraryUi.editorDraft) {
-      const dr = Store.libraryUi.editorDraft;
+    },
+    edRowCount: (v, ch) => ch && resizeEdCells(v),
+    edClickCycle: (v, ch) => { if (ch) { Store.libraryUi.editorClickCycle = v; UI.render(); } },
+    edExtraAg: (v, ch, a) => {
+      const dr = Store.libraryUi.editorDraft; if (!ch || !dr) return;
       if (v && !dr.antigens.includes(a)) { dr.antigens.push(a); dr.cells.forEach(cell => { if (!(a in cell.antigens)) cell.antigens[a] = "0"; }); }
       else if (!v) dr.antigens = dr.antigens.filter(x => x !== a);
       Store.libraryUi.editorDirty = true; UI.render();
-    } else if (kind === "edCell" && !isChange && Store.libraryUi.editorDraft) { Store.libraryUi.editorDraft.cells[Number(a)][b] = v; Store.libraryUi.editorDirty = true; UI.render(); }
-    else if (kind === "edAg" && !isChange && Store.libraryUi.editorDraft) { Store.libraryUi.editorDraft.cells[Number(a)].antigens[b] = v; Store.libraryUi.editorDirty = true; UI.render(); }
+    },
+    edCell: (v, ch, a, b) => { if (!ch && Store.libraryUi.editorDraft) { Store.libraryUi.editorDraft.cells[Number(a)][b] = v; Store.libraryUi.editorDirty = true; UI.render(); } },
+    edAg: (v, ch, a, b) => { if (!ch && Store.libraryUi.editorDraft) { Store.libraryUi.editorDraft.cells[Number(a)].antigens[b] = v; Store.libraryUi.editorDirty = true; UI.render(); } },
+  };
+  function handleBind(el, isChange) {
+    const [kind, ...args] = el.dataset.bind.split(":");
+    BIND[kind]?.(el.type === "checkbox" ? el.checked : el.value, isChange, ...args);
   }
 
   /* GLOBAL DELEGATED LISTENERS */
@@ -477,11 +494,9 @@
         const extra = `${skipped ? ` (skipped ${skipped} already-added duplicate cell(s))` : ""}${exp ? " [EXPIRED LOT]" : ""}`;
         UI.showToast(`Added ${chosen.length} Selected Cell(s) from ${lot.lotNumber} (${m.method})${extra}.`, exp ? "warn" : "ok");
       };
-      if (exp) {
-        confirmDanger("Add Cells From Expired Lot?",
-          `${lot.name} (Lot ${lot.lotNumber}) expired on ${lot.expDate}. Expired reagent cells must not be used for routine clinical testing unless authorized for training or review.\n\nAdd ${chosen.length} cell(s) from this expired lot anyway?`,
-          "Add Expired Lot Cells", doAdd);
-      } else doAdd();
+      confirmIf(exp, "Add Cells From Expired Lot?",
+        `${lot.name} (Lot ${lot.lotNumber}) expired on ${lot.expDate}. Expired reagent cells must not be used for routine clinical testing unless authorized for training or review.\n\nAdd ${chosen.length} cell(s) from this expired lot anyway?`,
+        "Add Expired Lot Cells", doAdd);
     });
 
     document.addEventListener("click", e => {

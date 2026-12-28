@@ -41,8 +41,6 @@
   const Store = {
     settings: Storage.loadSettings(),
     library: Storage.loadLibrary(),
-    externalLibraryCache: _bootBundle.lots,
-    externalLibrarySource: _bootBundle.source,
     hadSavedLibraryOnBoot: _hadSavedLibOnBoot,
     caseState: null,
     lastInvestigationResult: null,
@@ -67,16 +65,16 @@
   };
   Store.settingsUi.draft = Utils.deepClone(Store.settings);
 
+  const findPreferredLot = (type, reqConc) => {
+    const matching = Store.library.filter(l => l.type === type && l.concentration === reqConc);
+    return matching.find(l => !Utils.isExpiredDate(l.expDate)) || matching[0] || null;
+  };
   function createFreshCaseState() {
-    const findDef = type => (
-      Store.library.find(l => l.type === type && l.concentration === "0.8%" && !Utils.isExpiredDate(l.expDate)) ||
-      Store.library.find(l => l.type === type && l.concentration === "0.8%")
-    )?.id || "";
     return {
       patient: { name: "", mrn: "", dob: "", tsNumber: "", specimenType: "adult", collectionDate: "", testingDate: "", techInitials: "", transfusedLast3Mo: false },
       aboRhTyping: makeEmptyAboRhTyping(),
-      screenMethod: "GEL IAT", screenLotId: findDef("Screen"), screenLotUserSelected: false, screenReactions: {},
-      panelMethod: "GEL IAT", panelLotId: findDef("Panel"), panelLotUserSelected: false, panelReactions: {}, panelAutocontrol: { GEL: "" },
+      screenMethod: "GEL IAT", screenLotId: findPreferredLot("Screen", "0.8%")?.id || "", screenLotUserSelected: false, screenReactions: {},
+      panelMethod: "GEL IAT", panelLotId: findPreferredLot("Panel", "0.8%")?.id || "", panelLotUserSelected: false, panelReactions: {}, panelAutocontrol: { GEL: "" },
       selectedCells: [], phenotyping: {}, phenoDismissed: [], donorUnits: [],
       crossmatch: { method: "LISS", historyOfIrregularAb: false },
       dat: makeEmptyDat(),
@@ -258,8 +256,7 @@
           changed = true;
           return;
         }
-        const nextLot = matching.find(l => !Utils.isExpiredDate(l.expDate)) || matching[0];
-        const nextId = nextLot?.id || "";
+        const nextId = findPreferredLot(type, reqConc)?.id || "";
         if (curId !== nextId) {
           Store.caseState[`${key}LotId`] = nextId;
           Store.caseState[`${key}LotUserSelected`] = false;
@@ -274,8 +271,7 @@
       const activeLot = Store.library.find(l => l.id === Store.caseState[`${role}LotId`]);
       Store.caseState[`${role}Method`] = nextMethod; delete Store.caseState.missingLotNotices[role];
       if (!activeLot || activeLot.concentration !== reqConc) {
-        const nextLot = Store.library.find(l => l.type === type && l.concentration === reqConc && !Utils.isExpiredDate(l.expDate)) || Store.library.find(l => l.type === type && l.concentration === reqConc);
-        Store.caseState[`${role}LotId`] = nextLot?.id || ""; Store.caseState[`${role}LotUserSelected`] = false; Store.caseState[`${role}Reactions`] = {};
+        Store.caseState[`${role}LotId`] = findPreferredLot(type, reqConc)?.id || ""; Store.caseState[`${role}LotUserSelected`] = false; Store.caseState[`${role}Reactions`] = {};
         if (isPanel) Object.assign(Store.caseState, { panelAutocontrol: {}, phenoDismissed: [], selectedCombo: null, selectedComboIndex: 0 });
         Store.ui.activeReactionTarget = null;
         TM.UI.showToast(`${type} method set to ${nextMethod} (${reqConc} lots only).`, "info");
@@ -287,29 +283,23 @@
     },
     setScreenMethod: (m) => Actions.setMethodFor("screen", m),
     setPanelMethod: (m) => Actions.setMethodFor("panel", m),
-    setScreenLot(lotId) {
-      if (!isMatchingLotForRole(lotId, "Screen", Store.caseState.screenMethod)) return false;
-      Object.assign(Store.caseState, { screenLotId: lotId, screenLotUserSelected: Boolean(lotId), screenReactions: {} });
-      delete Store.caseState.missingLotNotices.screen;
-      clearTargetScopes("screen");
+    setLotFor(role, lotId) {
+      const isPanel = role === "panel";
+      const type = isPanel ? "Panel" : "Screen";
+      if (!isMatchingLotForRole(lotId, type, Store.caseState[`${role}Method`])) return false;
+      Store.caseState[`${role}LotId`] = lotId;
+      Store.caseState[`${role}LotUserSelected`] = Boolean(lotId);
+      Store.caseState[`${role}Reactions`] = {};
+      if (isPanel) {
+        Object.assign(Store.caseState, { phenoDismissed: [], selectedCombo: null, selectedComboIndex: 0 });
+      }
+      delete Store.caseState.missingLotNotices[role];
+      clearTargetScopes(role);
       Actions.invalidateInvestigationCache();
       return true;
     },
-    setPanelLot(lotId) {
-      if (!isMatchingLotForRole(lotId, "Panel", Store.caseState.panelMethod)) return false;
-      Object.assign(Store.caseState, {
-        panelLotId: lotId,
-        panelLotUserSelected: Boolean(lotId),
-        panelReactions: {},
-        phenoDismissed: [],
-        selectedCombo: null,
-        selectedComboIndex: 0,
-      });
-      delete Store.caseState.missingLotNotices.panel;
-      clearTargetScopes("panel");
-      Actions.invalidateInvestigationCache();
-      return true;
-    },
+    setScreenLot: (lotId) => Actions.setLotFor("screen", lotId),
+    setPanelLot: (lotId) => Actions.setLotFor("panel", lotId),
     setReactionValue(scope, rowType, cellId, phase, value) {
       if (scope === "abo" || scope === "weakd") {
         const t = (Store.caseState.aboRhTyping ||= makeEmptyAboRhTyping());
@@ -369,10 +359,17 @@
       return { addedCount, updatedCount, totalExternal: lots.length, saved };
     },
     async hydrateExternalLibraryOnStartup() {
-      const loaded = await Storage.loadExternalLibraryLots();
-      Store.externalLibraryCache = loaded.lots; Store.externalLibrarySource = loaded.source;
-      if (!loaded.lots.length) return { ...loaded, addedCount: 0, updatedCount: 0, saved: true };
-      return { ...loaded, ...Actions.syncExternalLibraryLots(loaded.lots, { respectPreviouslySeeded: true, version: loaded.version }) };
+      const loaded = await Storage.loadExternalLibraryLots({
+        skipIfVersionMatches: Store.hadSavedLibraryOnBoot ? Storage.loadLibraryVersion() : "",
+        allowMatchingBundle: true,
+      });
+      if (loaded.skipped || !loaded.lots.length) {
+        return { ...loaded, addedCount: 0, updatedCount: 0, saved: true };
+      }
+      return {
+        ...loaded,
+        ...Actions.syncExternalLibraryLots(loaded.lots, { respectPreviouslySeeded: true, version: loaded.version }),
+      };
     },
     addLibraryLot(lot) { Store.library.push(lot); const saved = Storage.saveLibrary(Store.library); Actions.reconcileActiveLots(); Actions.invalidateInvestigationCache(); return saved; },
     saveEditedLot(draftLot) {
@@ -408,9 +405,13 @@
     },
     async reloadExternalLibraryLots() {
       const loaded = await Storage.loadExternalLibraryLots();
-      Store.externalLibraryCache = loaded.lots; Store.externalLibrarySource = loaded.source;
-      if (!loaded.lots.length) return { addedCount: 0, updatedCount: 0, totalExternal: 0, source: loaded.source, saved: true };
-      return { ...Actions.syncExternalLibraryLots(loaded.lots, { respectPreviouslySeeded: false, version: loaded.version }), source: loaded.source };
+      if (!loaded.lots.length) {
+        return { addedCount: 0, updatedCount: 0, totalExternal: 0, source: loaded.source, saved: true };
+      }
+      return {
+        ...Actions.syncExternalLibraryLots(loaded.lots, { respectPreviouslySeeded: false, version: loaded.version }),
+        source: loaded.source,
+      };
     },
     saveSettingsDraft() {
       Store.settings = Storage.normalizeSettings(Store.settingsUi.draft);
@@ -427,7 +428,6 @@
       ["expandedSections", "expandedAntigens", "expandedCategories", "expandedSystems"].forEach(k => Store.settingsUi[k].clear());
       Store.hadSavedLibraryOnBoot = false;
       const loaded = await Storage.loadExternalLibraryLots();
-      Store.externalLibraryCache = loaded.lots; Store.externalLibrarySource = loaded.source;
       const { saved: savedLib } = Actions.syncExternalLibraryLots(loaded.lots, { replaceAll: true, version: loaded.version });
       clearEditorUiState(); Store.libraryUi.expandedLotIds.clear();
       Store.caseState = createFreshCaseState(); Store.ui.activeReactionTarget = null;

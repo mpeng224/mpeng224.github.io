@@ -27,51 +27,68 @@
   const sameNode = (a, b) => a.nodeType === b.nodeType && (a.nodeType !== 1 || a.tagName === b.tagName);
 
   function syncAttrs(oldEl, newEl, syncActive) {
-    const isForm = oldEl.tagName === "INPUT" || oldEl.tagName === "TEXTAREA" || oldEl.tagName === "SELECT";
+    const tag = oldEl.tagName;
+    const isForm = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
     const keepFlash = oldEl.classList.contains("val-flash-target");
-    for (const { name } of [...oldEl.attributes]) {
+    const oldAttrs = oldEl.attributes;
+    for (let i = oldAttrs.length - 1; i >= 0; i--) {
+      const name = oldAttrs[i].name;
       if (isForm && (name === "value" || name === "checked" || name === "selected")) continue;
       if (!newEl.hasAttribute(name)) oldEl.removeAttribute(name);
     }
-    for (const { name, value } of newEl.attributes) {
+    const newAttrs = newEl.attributes;
+    for (let i = 0; i < newAttrs.length; i++) {
+      const { name, value } = newAttrs[i];
       if (isForm && (name === "value" || name === "checked" || name === "selected")) continue;
       const next = name === "class" && keepFlash && !value.split(/\s+/).includes("val-flash-target")
         ? `${value} val-flash-target`.trim()
         : value;
       if (oldEl.getAttribute(name) !== next) oldEl.setAttribute(name, next);
     }
-    if (oldEl.tagName === "INPUT" && (oldEl.type === "checkbox" || oldEl.type === "radio")) {
+    if (tag === "INPUT" && (oldEl.type === "checkbox" || oldEl.type === "radio")) {
       const checked = newEl.hasAttribute("checked");
       if (oldEl.checked !== checked) oldEl.checked = checked;
-    } else if (oldEl.tagName === "INPUT" || oldEl.tagName === "TEXTAREA") {
+    } else if (tag === "INPUT" || tag === "TEXTAREA") {
       const nv = newEl.getAttribute("value") ?? "";
       if ((syncActive || oldEl !== document.activeElement) && oldEl.value !== nv) oldEl.value = nv;
     }
   }
 
   function morphChildren(oldParent, newParent, syncActive) {
-    const keyed = new Map();
-    for (const child of oldParent.childNodes) {
+    let keyed = null;
+    for (let child = oldParent.firstChild; child; child = child.nextSibling) {
       const k = nodeKey(child);
-      if (k) keyed.set(k, child);
+      if (k) {
+        if (!keyed) keyed = new Map();
+        keyed.set(k, child);
+      }
     }
     let cur = oldParent.firstChild;
-    for (const newNode of [...newParent.childNodes]) {
+    let nextNew;
+    for (let newNode = newParent.firstChild; newNode; newNode = nextNew) {
+      nextNew = newNode.nextSibling;
       const k = nodeKey(newNode);
-      let match = k ? keyed.get(k) || null : null;
+      let match = k && keyed ? (keyed.get(k) || null) : null;
       if (match) keyed.delete(k);
       else if (cur && !nodeKey(cur) && sameNode(cur, newNode)) match = cur;
       if (match) {
         if (match !== cur) oldParent.insertBefore(match, cur);
         cur = match.nextSibling;
         if (match.nodeType === 1) {
+          const tag = match.tagName;
+          if (!syncActive && (tag === "TD" || tag === "TH")
+            && match !== document.activeElement && !match.contains(document.activeElement)
+            && !match.querySelector("input,select,textarea")
+            && match.isEqualNode(newNode)) {
+            continue;
+          }
           syncAttrs(match, newNode, syncActive);
-          if (match.tagName === "SELECT") {
+          if (tag === "SELECT") {
             morphChildren(match, newNode, syncActive);
             const selOpt = newNode.querySelector("option[selected]");
             const tv = selOpt ? selOpt.value : (newNode.querySelector("option")?.value ?? "");
             if ((syncActive || match !== document.activeElement) && match.value !== tv) match.value = tv;
-          } else if (!VOID_TAGS.has(match.tagName)) {
+          } else if (!VOID_TAGS.has(tag)) {
             morphChildren(match, newNode, syncActive);
           }
         } else if (match.nodeValue !== newNode.nodeValue) {
@@ -120,6 +137,20 @@
     pairs.map(([v, label]) => html`<option value="${v}"${String(cur) === String(v) ? raw(" selected") : ""}>${label}</option>`);
   const methodSelect = (id, cur, opts = METHOD_OPTS, bind = "") =>
     html`<select id="${id}"${bind ? html` data-bind="${bind}"` : ""}>${selectOpts(opts, cur)}</select>`;
+  const methodLotToolbar = ({ role, method, conc, lotId, lot, hasReactions, clearAct, clearLabel }) => {
+    const type = role === "panel" ? "Panel" : "Screen";
+    const plural = `${type}s`;
+    return html`<div class="sub-toolbar">
+      <div class="control-cluster">
+        <label for="${role}MethodSelect">Method:</label>${methodSelect(`${role}MethodSelect`, method, METHOD_OPTS, `method:${role}`)}
+        ${badge("badge-blue", conc === "0.8%" ? `0.8% ${plural} (GEL)` : `3-5% ${plural} (Tube)`)}
+        <label for="${role}LotSelect">${type} Lot:</label>
+        <select id="${role}LotSelect" class="lot-select-wide" data-bind="lot:${role}">${UI.lotSelectOptionsHtml(type, conc, lotId)}</select>
+        ${lot ? UI.expBadgeHtml(lot.expDate) : ""}
+      </div>
+      <div class="no-print"><button type="button" class="btn btn-sm" data-act="${clearAct}"${hasReactions ? "" : raw(" disabled")}>${clearLabel}</button></div>
+    </div>`;
+  };
   const joinAnti = (list) => list.length ? list.map((ag, i) => html`${i ? ", " : ""}${UI.formatAntiHtml(ag)}`) : "None";
   const screenAntigramWrap = (res, scrollKey, heading) => html`
     <div class="ts-screen-antigram-wrap">
@@ -771,16 +802,10 @@
         ${card(html`<span>Antibody Screen</span>${badge("badge-neutral",
             res.screenLot ? `Lot ${res.screenLot.lotNumber} • ${res.screenLot.concentration} • ${res.screenLot.cells.length} Cells` : "None Loaded")}`,
           badge(res.screenLot ? sCls : "badge-neutral", res.screenLot ? sTxt : "No Screen Lot"),
-          html`<div class="sub-toolbar">
-            <div class="control-cluster">
-              <label for="screenMethodSelect">Method:</label>${methodSelect("screenMethodSelect", scrMethod, METHOD_OPTS, "method:screen")}
-              ${badge("badge-blue", scrConc === "0.8%" ? "0.8% Screens (GEL)" : "3-5% Screens (Tube)")}
-              <label for="screenLotSelect">Screen Lot:</label>
-              <select id="screenLotSelect" class="lot-select-wide" data-bind="lot:screen">${UI.lotSelectOptionsHtml("Screen", scrConc, Store.caseState.screenLotId)}</select>
-              ${res.screenLot ? UI.expBadgeHtml(res.screenLot.expDate) : ""}
-            </div>
-            <div class="no-print"><button type="button" class="btn btn-sm" data-act="clearScreen"${Actions.hasScreenReactions() ? "" : raw(" disabled")}>Clear Screen Reactions</button></div>
-          </div>
+          html`${methodLotToolbar({
+            role: "screen", method: scrMethod, conc: scrConc, lotId: Store.caseState.screenLotId,
+            lot: res.screenLot, hasReactions: Actions.hasScreenReactions(), clearAct: "clearScreen", clearLabel: "Clear Screen Reactions",
+          })}
           <div class="method-ref-strip"><span><strong>${scrMethod} Procedure:</strong> ${scrInfo.ref}</span></div>
           <div class="card-body">
             <div id="screenWorksheetContainer">${!res.screenLot
@@ -828,16 +853,18 @@
           <td class="col-center">${rxnCellHtml({ scope, rowType: rt, cellId: cid, phase: "result", val: resV, cls: pCls(resV, false, ev), placeholder: ev.hasEntry && Config.NOT_TESTED_GRADES.has(lowTrim(resV)) ? "Req" : "·", errMaps })}</td>
           <td class="col-center">${rxnCellHtml({ scope, rowType: rt, cellId: cid, phase: "cc", val: ccV, cls: pCls(ccV, true, ev), placeholder: ccPh, naLocked: naLock, naReason: pr.requiresCc ? "Not applicable — result is positive" : "Not applicable for this method", errMaps })}</td>`;
       };
+      const sharedPhenoSt = (status, ev) => ({
+        cc_missing: ["row-err", badge("badge-err", "CC Required")],
+        invalid: ["row-err", badge("badge-err", ev.ccStatus === "invalid_low" ? "Repeat (CC < 2+)" : "Invalid Grade")],
+        qc_pending: ["", badge("badge-warn", pr.qcStatus === "cc_pending" ? "Awaiting QC CC" : "Awaiting QC")],
+      }[status]);
       const ptMap = {
         ineligible: ["", badge("badge-warn", `Ineligible (${Store.caseState.patient.transfusedLast3Mo ? "Transfused ≤ 3 mo" : "Previously typed"})`)],
         qc_failed: ["row-err", badge("badge-err", "Invalid — QC Failed")],
-        cc_missing: ["row-err", badge("badge-err", "CC Required")],
-        invalid: ["row-err", badge("badge-err", pr.patientEval.ccStatus === "invalid_low" ? "Repeat (CC < 2+)" : "Invalid Grade")],
-        qc_pending: ["", badge("badge-warn", pr.qcStatus === "cc_pending" ? "Awaiting QC CC" : "Awaiting QC")],
         neg: [isSusp ? "row-ok" : "", isSusp ? badge("badge-ok", html`Ag− (Supports allo-${UI.formatAntiHtml(ag)})`) : badge("badge-neutral", "Ag− (0)")],
         pos: [isSusp ? "row-err" : "row-ok", isSusp ? badge("badge-err", "CONFLICT: Patient Ag+!") : badge("badge-ok", res.phenoExcludedCros.includes(ag) ? "Ag+ (CRO Ruled Out)" : "Ag+ (+)")],
       };
-      const ptSt = ptMap[pr.patientStatus] || ["", html`<span class="muted-note">Pending</span>`];
+      const ptSt = ptMap[pr.patientStatus] || sharedPhenoSt(pr.patientStatus, pr.patientEval) || ["", html`<span class="muted-note">Pending</span>`];
       const ctrlRow = (ck, title, cid, pref, lbl, ev) => {
         const cr = c[ck] || {}, fL = focusInvalidAttrs(errMaps, `pheno:${ag}:${pref}Lot`), fC = focusInvalidAttrs(errMaps, `pheno:${ag}:${pref}Cell`);
         const isPos = ck === "posCtrl", st = ev.status, wrongAg = isPos ? Boolean(pr.posCtrlWrongAg) : Boolean(pr.negCtrlWrongAg);
@@ -865,12 +892,9 @@
       };
       const donorStatus = (dr) => ({
         qc_failed: ["row-err", badge("badge-err", "QC Failed")],
-        cc_missing: ["row-err", badge("badge-err", "CC Required")],
-        invalid: ["row-err", badge("badge-err", dr.ccStatus === "invalid_low" ? "Repeat (CC < 2+)" : "Invalid Grade")],
-        qc_pending: ["", badge("badge-warn", pr.qcStatus === "cc_pending" ? "Awaiting QC CC" : "Awaiting QC")],
         neg: ["row-ok", badge("badge-ok", "Ag− (0)")],
         pos: ["row-err", badge("badge-err", "Ag+ (Incompatible)")],
-      }[dr.status] || ["", html`<span class="muted-note">Pending</span>`]);
+      }[dr.status] || sharedPhenoSt(dr.status, dr) || ["", html`<span class="muted-note">Pending</span>`]);
       const donors = Store.caseState.donorUnits || [];
       const fm = focusInvalidAttrs(errMaps, `pheno:${ag}:manufacturer`), fl = focusInvalidAttrs(errMaps, `pheno:${ag}:lotNumber`);
       return html`<div data-k="pheno:${ag}" class="pheno-card${pr.qcStatus === "failed" ? " qc-failed" : ""}" data-pheno-card="${ag}">
@@ -1053,16 +1077,10 @@
           html`${hasCust ? html`<div class="custom-rules-note">
             <div><strong>Custom Exclusion Policy Active:</strong> ${custParts.map((p, i) => i ? html` • ${p}` : p)}</div>
             <button type="button" class="btn btn-sm no-print" data-act="goTab" data-tab="settings">Edit in Settings</button></div>` : ""}
-          <div class="sub-toolbar">
-            <div class="control-cluster">
-              <label for="panelMethodSelect">Method:</label>${methodSelect("panelMethodSelect", pm, METHOD_OPTS, "method:panel")}
-              ${badge("badge-blue", pConc === "0.8%" ? "0.8% Panels (GEL)" : "3-5% Panels (Tube)")}
-              <label for="panelLotSelect">Panel Lot:</label>
-              <select id="panelLotSelect" class="lot-select-wide" data-bind="lot:panel">${UI.lotSelectOptionsHtml("Panel", pConc, Store.caseState.panelLotId)}</select>
-              ${res.panelLot ? UI.expBadgeHtml(res.panelLot.expDate) : ""}
-            </div>
-            <div class="no-print"><button type="button" class="btn btn-sm" data-act="clearPanel"${Actions.hasPanelReactions() ? "" : raw(" disabled")}>Clear Panel Reactions</button></div>
-          </div>
+          ${methodLotToolbar({
+            role: "panel", method: pm, conc: pConc, lotId: Store.caseState.panelLotId,
+            lot: res.panelLot, hasReactions: Actions.hasPanelReactions(), clearAct: "clearPanel", clearLabel: "Clear Panel Reactions",
+          })}
           <div class="antigram-scroll" data-k="scroll:panel" id="initialAntigramContainer">${!res.panelLot
             ? html`<div class="empty-state">${Store.caseState.missingLotNotices?.panel || html`No <strong>${pConc} Panel</strong> lot selected for ${pm}.`}</div>`
             : UI.buildAntigramTableHtml({
@@ -1592,7 +1610,7 @@
             badge("badge-neutral", d.stopMarkingWhenExcluded ? "Stop When Excluded" : "Mark All Negative"),
             html`<div class="card-body"><div class="marking-grid">
               <label class="radio-card" style="background:#fff;"><input type="radio" name="setTabMarking" data-bind="marking" value="stop"${d.stopMarkingWhenExcluded ? raw(" checked") : ""} />
-                <div><strong>Stop Marking Once Excluded</strong><div class="muted-note">Once an antibody meets its exclusion criteria, subsequent negative cells in that column are left unmarked.</div></div></label>
+                <div><strong>Stop Marking Once Excluded</strong><div class="muted-note">Marks only non-reacting cells that can contribute toward an antibody's exclusion criteria. Once excluded, keeps marks only on the cells that contributed to the exclusion and leaves all other negative cells unmarked.</div></div></label>
               <label class="radio-card" style="background:#fff;"><input type="radio" name="setTabMarking" data-bind="marking" value="all"${!d.stopMarkingWhenExcluded ? raw(" checked") : ""} />
                 <div><strong>Mark All Negative Cells</strong><div class="muted-note">Displays / and X zygosity marks on every non-reacting cell across the entire antigram.</div></div></label>
             </div></div>`)}
@@ -1740,13 +1758,14 @@
 
     /* CENTRAL RENDER ENTRY POINT */
     render({ syncActive = false, allTabs = false } = {}) {
-      const res = CE.runInvestigation(Store.caseState, Store.library, Store.settings);
-      Store.lastInvestigationResult = res;
-      const errMaps = buildErrMaps(res.issues), valModel = UI.buildValidationModel(res);
+      const res = Actions.getLastInvestigationResult();
+      const errMaps = buildErrMaps(res.issues);
+      const valModel = UI.buildValidationModel(res);
       const invDot = $("invNavBadge");
       if (invDot) {
         const show = res.screenStatus === "positive";
-        invDot.classList.toggle("hidden", !show); invDot.classList.toggle("is-indicated", show);
+        invDot.classList.toggle("hidden", !show);
+        invDot.classList.toggle("is-indicated", show);
         invDot.title = show ? "Positive Antibody Screen — Antibody Investigation Indicated" : "";
       }
       const setDot = $("settingsNavBadge");
@@ -1755,12 +1774,21 @@
         const libDirty = Boolean(Store.libraryUi.editorDraft && Store.libraryUi.editorDirty);
         setDot.classList.remove("is-unsaved", "is-custom");
         if (Store.settingsUi.dirty || libDirty) {
-          setDot.classList.remove("hidden"); setDot.classList.add("is-unsaved");
-          setDot.title = Store.settingsUi.dirty && libDirty ? "Unsaved policy settings and antigram lot edits" : Store.settingsUi.dirty ? "Unsaved exclusion/marking settings changes" : "Unsaved antigram lot edits";
+          setDot.classList.remove("hidden");
+          setDot.classList.add("is-unsaved");
+          setDot.title = Store.settingsUi.dirty && libDirty
+            ? "Unsaved policy settings and antigram lot edits"
+            : Store.settingsUi.dirty
+              ? "Unsaved exclusion/marking settings changes"
+              : "Unsaved antigram lot edits";
         } else if (custom) {
-          setDot.classList.remove("hidden"); setDot.classList.add("is-custom");
+          setDot.classList.remove("hidden");
+          setDot.classList.add("is-custom");
           setDot.title = "Saved custom settings active (differs from default)";
-        } else { setDot.classList.add("hidden"); setDot.title = ""; }
+        } else {
+          setDot.classList.add("hidden");
+          setDot.title = "";
+        }
       }
       $("tab-investigation")?.classList.toggle("print-skip-empty", !(res.screenStatus === "positive" || res.hasAnyTested || res.selectedCellResults.length || res.phenoDisplayAntigens.length));
       $("tab-crossmatch")?.classList.toggle("print-skip-empty", !((res.crossmatchResult?.unitResults?.length || 0) > 0 || Boolean(res.crossmatchResult?.historyOfIrregularAb)));
@@ -1774,13 +1802,12 @@
         dat: () => UI.renderTabDat(res, errMaps),
         settings: () => UI.renderTabSettings(),
       };
-      Object.entries(tabs).forEach(([k, fn]) => { if (allTabs || active === k) morph($(`tab-${k}`), fn(), syncActive); });
-      UI.measureStickyOffsets();
+      for (const [k, fn] of Object.entries(tabs)) {
+        if (allTabs || active === k) morph($(`tab-${k}`), fn(), syncActive);
+      }
       return res;
     },
     renderAll: (sync = true) => UI.render({ syncActive: sync, allTabs: true }),
-    renderLibraryTable: () => UI.render(),
-    renderSettingsTab: () => UI.render(),
     openNewLotEditor(prefill = null) {
       UI.guardUnsavedEditor(() => {
         Store.settingsUi.expandedSections.add("library"); clearEditorUiState(); Store.libraryUi.editorErrors = [];
