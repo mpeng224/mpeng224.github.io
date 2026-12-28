@@ -269,3 +269,198 @@ test("all 5 dev-cases evaluate cleanly with expected clinical invariants", { ski
   assert.deepEqual([...patel.suspected], ["k"]);
   assert.equal(patel.datResult.overallStatus, "positive_both");
 });
+
+test("malformed ABO/Rh strings are rejected in compatibility and crossmatch", () => {
+  assert.equal(CE.evaluateAboRhCompatibility("O Pos", "O").status, "invalid");
+  assert.equal(CE.evaluateAboRhCompatibility("Z Pos", "A Pos").status, "invalid");
+  assert.equal(CE.evaluateAboRhCompatibility("A Pos", "A Weak").status, "invalid");
+
+  const xmIssues = [];
+  const xm = CE.evaluateCrossmatch({
+    patient: { transfusedLast3Mo: false },
+    crossmatch: { method: "LISS", historyOfIrregularAb: false },
+    donorUnits: [
+      { id: "u1", unitNumber: "U100", aboRh: "O", reactions: { "37°C": "0", AHG: "0", CC: "2+" } },
+    ],
+  }, [], {}, xmIssues, "O Pos", "negative");
+  assert.equal(xm.unitResults[0].compat, "Invalid");
+  assert.equal(xm.unitResults[0].aboCheck.status, "invalid");
+  assert.ok(xmIssues.some(i => i.severity === "ERROR" && /Invalid Donor ABO\/Rh/i.test(i.message)));
+});
+
+test("wrong-antigen phenotyping control cells fail QC and block crossmatch and CRO exclusion", () => {
+  const settings = sandbox.TM.Config.buildDefaultSettings();
+  const lib = [
+    {
+      id: "s1", name: "3-5% Screen", type: "Screen", concentration: "3-5%", lotNumber: "3SR01", expDate: "2099-01-01",
+      antigens: ["K", "k", "Fya", "Fyb"],
+      cells: [
+        { cellId: "1", rh: "R1R1", donor: "DS1", antigens: { K: "+", k: "+", Fya: "0", Fyb: "+" } },
+        { cellId: "2", rh: "rr", donor: "DS2", antigens: { K: "0", k: "+", Fya: "0", Fyb: "+" } },
+      ],
+    },
+    {
+      id: "p1", name: "3-5% Panel", type: "Panel", concentration: "3-5%", lotNumber: "3PA01", expDate: "2099-01-01",
+      antigens: ["K", "k", "Fya", "Fyb"],
+      cells: [
+        { cellId: "1", rh: "R1R1", donor: "DP1", antigens: { K: "+", k: "+", Fya: "+", Fyb: "0" } },
+        { cellId: "2", rh: "rr", donor: "DP2", antigens: { K: "0", k: "+", Fya: "+", Fyb: "+" } },
+        { cellId: "3", rh: "rr", donor: "DP3", antigens: { K: "0", k: "+", Fya: "0", Fyb: "+" } },
+        { cellId: "4", rh: "rr", donor: "DP4", antigens: { K: "0", k: "+", Fya: "0", Fyb: "+" } },
+      ],
+    },
+  ];
+  const typing = makeEmptyAboRhTyping();
+  typing.forward = { antiA: "4+", antiB: "0", antiAB: "4+" };
+  typing.reverse = { a1Cells: "0", bCells: "4+" };
+  typing.rh = { antiD: "4+", control: "0" };
+  const cs = {
+    patient: { name: "Pt", mrn: "1", dob: "", tsNumber: "1", specimenType: "adult", collectionDate: "2026-01-01", testingDate: "2026-01-01", techInitials: "TT", transfusedLast3Mo: false },
+    aboRhTyping: typing,
+    screenMethod: "LISS Tube", screenLotId: "s1", screenLotUserSelected: false,
+    screenReactions: { "1": { "37°C": "0", AHG: "2+", CC: "" }, "2": { "37°C": "0", AHG: "0", CC: "2+" } },
+    panelMethod: "LISS Tube", panelLotId: "p1", panelLotUserSelected: false,
+    panelReactions: {
+      "1": { "37°C": "0", AHG: "2+", CC: "" },
+      "2": { "37°C": "0", AHG: "0", CC: "2+" },
+      "3": { "37°C": "0", AHG: "0", CC: "2+" },
+      "4": { "37°C": "0", AHG: "0", CC: "2+" },
+    },
+    panelAutocontrol: { "37°C": "0", AHG: "0", CC: "2+" },
+    selectedCells: [],
+    phenotyping: {
+      K: {
+        manufacturer: "Ortho", lotNumber: "AK1", method: "IS", previouslyTyped: false,
+        patient: { result: "0", cc: "" },
+        posCtrl: { lotNumber: "3PA01", cellId: "1", result: "3+", cc: "" },
+        negCtrl: { lotNumber: "3PA01", cellId: "3", result: "0", cc: "" },
+        donors: { u1: { result: "0", cc: "" } },
+      },
+      Fya: {
+        manufacturer: "Ortho", lotNumber: "AF1", method: "IS", previouslyTyped: false,
+        patient: { result: "2+", cc: "" },
+        posCtrl: { lotNumber: "3PA01", cellId: "3", result: "3+", cc: "" },
+        negCtrl: { lotNumber: "3PA01", cellId: "1", result: "0", cc: "" },
+        donors: { u1: { result: "0", cc: "" } },
+      },
+    },
+    phenoDismissed: [],
+    donorUnits: [{ id: "u1", unitNumber: "W100", aboRh: "A Pos", reactions: { "37°C": "0", AHG: "0", CC: "2+" } }],
+    crossmatch: { method: "LISS", historyOfIrregularAb: false },
+    dat: makeEmptyDat(), selectedCombo: null, selectedComboIndex: 0, missingLotNotices: {},
+  };
+  const r = CE.runInvestigation(cs, lib, settings);
+  assert.equal(r.phenoResults.Fya.qcStatus, "failed");
+  assert.equal(r.phenoResults.Fya.posCtrlWrongAg, true);
+  assert.equal(r.phenoResults.Fya.negCtrlWrongAg, true);
+  assert.equal(r.phenoExcludedCros.includes("Fya"), false);
+  assert.equal(r.crossmatchResult.unitResults[0].compat, "Invalid");
+});
+
+test("expired and wrong-concentration reagent lots block IS crossmatch and antibody exclusions", () => {
+  const settings = sandbox.TM.Config.buildDefaultSettings();
+  const typing = makeEmptyAboRhTyping();
+  typing.forward = { antiA: "4+", antiB: "0", antiAB: "4+" };
+  typing.reverse = { a1Cells: "0", bCells: "4+" };
+  typing.rh = { antiD: "4+", control: "0" };
+
+  const expScreenLib = [
+    {
+      id: "sExp", name: "Screen", type: "Screen", concentration: "0.8%", lotNumber: "SE1", expDate: "2020-01-01",
+      antigens: ["K", "k"],
+      cells: [
+        { cellId: "1", rh: "R1R1", donor: "DS1", antigens: { K: "+", k: "+" } },
+        { cellId: "2", rh: "rr", donor: "DS2", antigens: { K: "0", k: "+" } },
+      ],
+    },
+  ];
+  const rExpScr = CE.runInvestigation({
+    patient: { name: "Pt", mrn: "1", dob: "", tsNumber: "1", specimenType: "adult", collectionDate: "2026-01-01", testingDate: "2026-01-01", techInitials: "TT", transfusedLast3Mo: false },
+    aboRhTyping: typing,
+    screenMethod: "GEL IAT", screenLotId: "sExp", screenLotUserSelected: false,
+    screenReactions: { "1": { GEL: "0" }, "2": { GEL: "0" } },
+    panelMethod: "GEL IAT", panelLotId: "", panelLotUserSelected: false, panelReactions: {}, panelAutocontrol: {},
+    selectedCells: [], phenotyping: {}, phenoDismissed: [],
+    donorUnits: [{ id: "u1", unitNumber: "W100", aboRh: "A Pos", reactions: { "I.S.": "0" } }],
+    crossmatch: { method: "Immediate Spin (IS)", historyOfIrregularAb: false },
+    dat: makeEmptyDat(), selectedCombo: null, selectedComboIndex: 0, missingLotNotices: {},
+  }, expScreenLib, settings);
+  assert.equal(rExpScr.screenLotValid, false);
+  assert.equal(rExpScr.screenStatus, "invalid");
+  assert.equal(rExpScr.crossmatchResult.isEligible, false);
+  assert.equal(rExpScr.crossmatchResult.unitResults[0].compat, "Invalid");
+
+  const exclLib = [
+    {
+      id: "s1", name: "Screen", type: "Screen", concentration: "0.8%", lotNumber: "S1", expDate: "2099-01-01",
+      antigens: ["K", "k", "Fya", "Fyb"],
+      cells: [
+        { cellId: "1", rh: "R1R1", donor: "DS1", antigens: { K: "+", k: "+", Fya: "0", Fyb: "+" } },
+        { cellId: "2", rh: "rr", donor: "DS2", antigens: { K: "0", k: "+", Fya: "0", Fyb: "+" } },
+      ],
+    },
+    {
+      id: "p1", name: "Panel", type: "Panel", concentration: "0.8%", lotNumber: "P1", expDate: "2099-01-01",
+      antigens: ["K", "k", "Fya", "Fyb"],
+      cells: [
+        { cellId: "1", rh: "R1R1", donor: "DP1", antigens: { K: "+", k: "+", Fya: "+", Fyb: "0" } },
+        { cellId: "2", rh: "rr", donor: "DP2", antigens: { K: "0", k: "+", Fya: "+", Fyb: "0" } },
+        { cellId: "3", rh: "rr", donor: "DP3", antigens: { K: "0", k: "+", Fya: "0", Fyb: "+" } },
+        { cellId: "4", rh: "rr", donor: "DP4", antigens: { K: "0", k: "+", Fya: "0", Fyb: "+" } },
+      ],
+    },
+  ];
+  const rExpSc = CE.runInvestigation({
+    patient: { name: "Pt", mrn: "1", dob: "", tsNumber: "1", specimenType: "adult", collectionDate: "2026-01-01", testingDate: "2026-01-01", techInitials: "TT", transfusedLast3Mo: false },
+    aboRhTyping: typing,
+    screenMethod: "GEL IAT", screenLotId: "s1", screenLotUserSelected: false,
+    screenReactions: { "1": { GEL: "2+" }, "2": { GEL: "0" } },
+    panelMethod: "GEL IAT", panelLotId: "p1", panelLotUserSelected: false,
+    panelReactions: { "1": { GEL: "2+" }, "2": { GEL: "0" }, "3": { GEL: "0" }, "4": { GEL: "0" } },
+    panelAutocontrol: { GEL: "0" },
+    selectedCells: [{
+      id: "sc1", lotId: "sc_lot", name: "SC", method: "GEL IAT", concentration: "0.8%", lotNumber: "SC1", expDate: "2020-01-01",
+      cells: [{ cellId: "1", rh: "rr", donor: "DSC1", antigens: { K: "0", k: "+", Fya: "+", Fyb: "0" }, reactions: { GEL: "0" } }],
+    }],
+    phenotyping: {}, phenoDismissed: [], donorUnits: [],
+    crossmatch: { method: "LISS", historyOfIrregularAb: false },
+    dat: makeEmptyDat(), selectedCombo: null, selectedComboIndex: 0, missingLotNotices: {},
+  }, exclLib, settings);
+  assert.equal(rExpSc.selectedCellResults[0].lotValid, false);
+  assert.equal(rExpSc.states.Fya.excluded, false);
+  assert.ok(rExpSc.remainingCros.includes("Fya"));
+
+  const wrongPanelLib = [
+    exclLib[0],
+    { ...exclLib[1], id: "pBad", concentration: "3-5%" },
+  ];
+  const rBadPanel = CE.runInvestigation({
+    patient: { name: "Pt", mrn: "1", dob: "", tsNumber: "1", specimenType: "adult", collectionDate: "2026-01-01", testingDate: "2026-01-01", techInitials: "TT", transfusedLast3Mo: false },
+    aboRhTyping: typing,
+    screenMethod: "GEL IAT", screenLotId: "s1", screenLotUserSelected: false,
+    screenReactions: { "1": { GEL: "2+" }, "2": { GEL: "0" } },
+    panelMethod: "GEL IAT", panelLotId: "pBad", panelLotUserSelected: false,
+    panelReactions: { "1": { GEL: "2+" }, "2": { GEL: "0" }, "3": { GEL: "0" }, "4": { GEL: "0" } },
+    panelAutocontrol: { GEL: "0" },
+    selectedCells: [], phenotyping: {}, phenoDismissed: [], donorUnits: [],
+    crossmatch: { method: "LISS", historyOfIrregularAb: false },
+    dat: makeEmptyDat(), selectedCombo: null, selectedComboIndex: 0, missingLotNotices: {},
+  }, wrongPanelLib, settings);
+  assert.equal(rBadPanel.panelLotValid, false);
+  assert.equal(rBadPanel.hasAnyTested, false);
+  assert.equal(rBadPanel.states.Fya.excluded, false);
+});
+
+test("DAT flags Poly Neg / Diff Pos as discrepancy instead of Negative", () => {
+  const dat = makeEmptyDat();
+  dat.poly = { imm: "0", fiveMin: "0", cc: "2+" };
+  dat.saline = { imm: "0", fiveMin: "0" };
+  dat.diffPerformed = true;
+  dat.igg = { imm: "2+", cc: "" };
+  dat.c3 = { imm: "0", fiveMin: "0", cc: "2+" };
+  const issues = [];
+  const res = CE.evaluateDat({ dat }, issues);
+  assert.equal(res.overallStatus, "discrepancy");
+  assert.equal(res.interpretation, "Discrepancy — Poly Neg / Diff Pos");
+  assert.ok(issues.some(i => i.severity === "ERROR" && /Poly Neg|negative/i.test(i.message)));
+});

@@ -427,39 +427,53 @@
       const checkCtrl = (ctrl, expectedPos, ctrlLabel, focusPref) => {
         const lotNum = String(ctrl?.lotNumber || "").trim(), cellId = String(ctrl?.cellId || "").trim(), loc = `${locPrefix} ${ctrlLabel}`;
         const lotTarget = { tab: "investigation", focusKey: `${pScope}:${focusPref}Lot` }, cellTarget = { tab: "investigation", focusKey: `${pScope}:${focusPref}Cell` };
-        if (!lotNum && !cellId) { if (requiresDoc) addIssue(issues, "WARNING", loc, "Control Lot # and Cell # are not recorded.", lotTarget); return; }
-        if (!lotNum || !cellId) { addIssue(issues, "WARNING", loc, "Record both Lot # and Cell # for control cell.", !lotNum ? lotTarget : cellTarget); return; }
+        if (!lotNum && !cellId) { if (requiresDoc) addIssue(issues, "WARNING", loc, "Control Lot # and Cell # are not recorded.", lotTarget); return false; }
+        if (!lotNum || !cellId) { addIssue(issues, "WARNING", loc, "Record both Lot # and Cell # for control cell.", !lotNum ? lotTarget : cellTarget); return false; }
         const matchedLot = library.find(l => l.lotNumber.toLowerCase() === lotNum.toLowerCase());
-        if (!matchedLot) return;
+        if (!matchedLot) return false;
         if (matchedLot.concentration !== "3-5%") addIssue(issues, "WARNING", loc, `Control lot ${matchedLot.lotNumber} is ${matchedLot.concentration}; tube phenotyping SOP specifies 3-5% screen or panel cells.`, lotTarget);
         const matchedCell = matchedLot.cells.find(c => lowTrim(c.cellId) === cellId.toLowerCase());
-        if (!matchedCell) { addIssue(issues, "WARNING", loc, `Cell #${cellId} was not found in library lot ${matchedLot.lotNumber}.`, cellTarget); return; }
+        if (!matchedCell) { addIssue(issues, "WARNING", loc, `Cell #${cellId} was not found in library lot ${matchedLot.lotNumber}.`, cellTarget); return false; }
         const expr = CE.normalizeAntigenVal(matchedCell.antigens?.[ag]);
         if (expr === "/") addIssue(issues, "WARNING", loc, `Selected cell ${matchedLot.lotNumber}-${cellId} is untested (/) for ${ag}.`, cellTarget);
-        else if (expectedPos && expr === "0") addIssue(issues, "ERROR", loc, `Selected cell ${matchedLot.lotNumber}-${cellId} is ${ag}-negative (0) and cannot serve as a Positive Control.`, cellTarget);
+        else if (expectedPos && expr === "0") {
+          addIssue(issues, "ERROR", loc, `Selected cell ${matchedLot.lotNumber}-${cellId} is ${ag}-negative (0) and cannot serve as a Positive Control.`, cellTarget);
+          return true;
+        }
         else if (expectedPos && CE.supportsHomozygosity(ag) && CE.determineZygosity(matchedCell, ag) === "X") {
           addIssue(issues, "WARNING", loc,
             `Positive control ${matchedLot.lotNumber}-${cellId} is homozygous (X) for ${ag}; SOP requires heterozygous (single-dose) expression whenever applicable.`,
             cellTarget);
         }
-        else if (!expectedPos && expr === "+") addIssue(issues, "ERROR", loc, `Selected cell ${matchedLot.lotNumber}-${cellId} is ${ag}-positive (+) and cannot serve as a Negative Control.`, cellTarget);
+        else if (!expectedPos && expr === "+") {
+          addIssue(issues, "ERROR", loc, `Selected cell ${matchedLot.lotNumber}-${cellId} is ${ag}-positive (+) and cannot serve as a Negative Control.`, cellTarget);
+          return true;
+        }
+        return false;
       };
-      checkCtrl(card.posCtrl, true, "Positive Control", "pos");
-      checkCtrl(card.negCtrl, false, "Negative Control", "neg");
+      const posCtrlWrongAg = checkCtrl(card.posCtrl, true, "Positive Control", "pos");
+      const negCtrlWrongAg = checkCtrl(card.negCtrl, false, "Negative Control", "neg");
 
       const posEval = CE.evaluatePhenotypeSampleRow(card.posCtrl, requiresCc, `${locPrefix} Positive Control`, issues, false, { tab: "investigation", scope: pScope, rowType: "posCtrl", cellId: "POS" });
       const negEval = CE.evaluatePhenotypeSampleRow(card.negCtrl, requiresCc, `${locPrefix} Negative Control`, issues, true, { tab: "investigation", scope: pScope, rowType: "negCtrl", cellId: "NEG" });
-      const posFailed = ["neg", "cc_missing", "invalid"].includes(posEval.status), negFailed = negEval.status === "pos" || negEval.status === "invalid";
+      const posRxnFailed = ["neg", "cc_missing", "invalid"].includes(posEval.status);
+      const negRxnFailed = negEval.status === "pos" || negEval.status === "invalid";
+      const posFailed = posCtrlWrongAg || posRxnFailed;
+      const negFailed = negCtrlWrongAg || negRxnFailed;
       let qcStatus = "pending";
       if (posFailed || negFailed) {
         qcStatus = "failed";
         const reasons = [];
+        if (posCtrlWrongAg) reasons.push(`Positive control cell is ${ag}-negative (0)`);
+        if (negCtrlWrongAg) reasons.push(`Negative control cell is ${ag}-positive (+)`);
         if (posEval.status === "neg" || posEval.status === "cc_missing") reasons.push("Positive control reacted negative");
         else if (posEval.status === "invalid") reasons.push("Positive control invalid");
         if (negEval.status === "pos") reasons.push("Negative control reacted positive");
         else if (negEval.status === "invalid") reasons.push(negEval.ccStatus === "invalid_low" ? "Negative control Check Cells < 2+" : "Negative control invalid");
-        addIssue(issues, "ERROR", `${locPrefix} QC`, `QC FAILED (${reasons.join("; ")}). All samples tested with this antisera must be repeated with both controls.`,
-          { tab: "investigation", scope: pScope, rowType: posFailed ? "posCtrl" : "negCtrl", cellId: posFailed ? "POS" : "NEG", phase: "result" });
+        const qcTarget = (posRxnFailed || negRxnFailed)
+          ? { tab: "investigation", scope: pScope, rowType: posRxnFailed ? "posCtrl" : "negCtrl", cellId: posRxnFailed ? "POS" : "NEG", phase: "result" }
+          : { tab: "investigation", focusKey: `${pScope}:${posCtrlWrongAg ? "pos" : "neg"}Cell` };
+        addIssue(issues, "ERROR", `${locPrefix} QC`, `QC FAILED (${reasons.join("; ")}). All samples tested with this antisera must be repeated with both controls.`, qcTarget);
       } else if (negEval.status === "cc_missing") qcStatus = "cc_pending";
       else if (posEval.status === "pos" && negEval.status === "neg") qcStatus = "passed";
 
@@ -483,10 +497,16 @@
         const dEval = CE.evaluatePhenotypeSampleRow(card.donors?.[unit.id] || { result: "", cc: "" }, requiresCc, `${locPrefix} ${unit.unitNumber.trim() || `Donor #${idx + 1}`}`, issues, false, { tab: "investigation", scope: pScope, rowType: "donor", cellId: unit.id });
         return [unit.id, { status: mapSt(dEval, false), rawStatus: dEval.status, ccStatus: dEval.ccStatus, ccInvalid: dEval.ccInvalid, gradeInvalid: dEval.gradeInvalid, hasEntry: dEval.hasEntry }];
       }));
-      return { antigen: ag, card, method, requiresCc, qcStatus, posEval, negEval, patientIneligible, patientEval, patientStatus, donorResults };
+      return { antigen: ag, card, method, requiresCc, qcStatus, posEval, negEval, posCtrlWrongAg, negCtrlWrongAg, patientIneligible, patientEval, patientStatus, donorResults };
     },
     evaluateAboRhCompatibility(patientAboRh, donorAboRh) {
       const pt = String(patientAboRh || "").trim(), dn = String(donorAboRh || "").trim();
+      const validPt = !pt || Config.ABO_RH_OPTIONS.includes(pt), validDn = !dn || Config.ABO_RH_OPTIONS.includes(dn);
+      if (!validPt || !validDn) {
+        const message = !validPt && !validDn ? `Invalid Patient ("${pt}") and Donor ("${dn}") ABO/Rh`
+          : !validPt ? `Invalid Patient ABO/Rh ("${pt}")` : `Invalid Donor ABO/Rh ("${dn}")`;
+        return { status: "invalid", message };
+      }
       if (!pt || !dn) return { status: "missing", message: !pt ? "Patient ABO/Rh not entered" : "Donor ABO/Rh not entered" };
       if (pt === dn) return { status: "identical", message: "ABO/Rh identical" };
       const [ptAbo, ptRh] = pt.split(/\s+/), [dnAbo, dnRh] = dn.split(/\s+/);
@@ -529,7 +549,7 @@
         if (unitTouched && !unit.unitNumber.trim()) addIssue(issues, "WARNING", loc, "Full donor unit number is not entered.", { tab: "crossmatch", focusKey: `xm:${unit.id}:unitNumber` });
         const aboCheck = CE.evaluateAboRhCompatibility(patientAboRh, unit.aboRh);
         const xmAboTarget = { tab: "crossmatch", selector: `select[data-xm-unit="${unit.id}"][data-xm-field="aboRh"]` };
-        if (aboCheck.status === "abo_incompatible") addIssue(issues, "ERROR", loc, aboCheck.message, xmAboTarget);
+        if (aboCheck.status === "abo_incompatible" || aboCheck.status === "invalid") addIssue(issues, "ERROR", loc, aboCheck.message, xmAboTarget);
         else if (aboCheck.status === "compatible_non_identical") addIssue(issues, "WARNING", loc, `${aboCheck.message} (SOP recommends identical ABO/Rh).`, xmAboTarget);
         else if (unitTouched && !String(unit.aboRh || "").trim()) addIssue(issues, "WARNING", loc, "Donor ABO/Rh is not selected.", xmAboTarget);
 
@@ -553,10 +573,11 @@
         let compat = "Pending"; const reasons = [], warnings = [];
         if (aboCheck.status === "compatible_non_identical") warnings.push(aboCheck.message);
         const xmCcStatus = CE.getCheckCellStatus(reactions);
-        if (xmInvalid || pInv.length > 0 || pCc.length > 0) {
+        if (xmInvalid || pInv.length > 0 || pCc.length > 0 || aboCheck.status === "invalid") {
           compat = "Invalid";
           if (aboCheck.status === "missing") warnings.push(aboCheck.message);
           if (isIsMethod && isIneligibleBlockers.length > 0) warnings.push("IS XM Ineligible — IAT Required");
+          if (aboCheck.status === "invalid") reasons.push(aboCheck.message);
           if (xmInvalid) reasons.push(xmCcStatus === "missing" ? "XM Check Cells Required" : isIsMethod ? "Invalid IS XM Grade" : "Invalid XM / Check Cells < 2+");
           if (pCc.length > 0) reasons.push(`Phenotype CC required (${pCc.map(p => p.antigen).join(", ")})`);
           if (pInv.length > 0) reasons.push(`Phenotype QC/CC invalid (${pInv.map(p => p.antigen).join(", ")})`);
@@ -745,7 +766,22 @@
           : c3Status === "invalid_cc" ? "Anti-C3 Check Cells < 2+ — repeat Differential DAT Anti-C3 testing."
           : "Correct invalid reaction grade(s) before interpreting.";
       } else if (polyStatus === "negative" && !hasAnyDiffEntry) { overallStatus = "negative"; interpretation = "Negative"; nextStep = "Polyspecific DAT negative (Immediate & 5 min, Saline Control 0, Check Cells ≥ 2+). Report DAT Interpretation as Negative."; }
-      else if (diffActive && (diffIndicated || (!hasAnyPoly && hasAnyDiffEntry))) {
+      else if (polyStatus === "negative") {
+        if (iggPos || c3Pos) {
+          [overallStatus, interpretation, nextStep] = ["discrepancy", "Discrepancy — Poly Neg / Diff Pos", "Polyspecific AHG was negative (CC ≥ 2+), but monospecific Differential DAT reacted positive. Verify reagents/labeling and repeat testing."];
+          addIssue(issues, "ERROR", "DAT Interpretation",
+            "Polyspecific AHG was negative (CC ≥ 2+), but monospecific Differential DAT reacted positive — verify reagents/labeling and repeat testing.",
+            { tab: "dat", selector: "[data-diff-dat-card]" });
+        } else if (iggNeg && c3Neg) {
+          [overallStatus, interpretation, nextStep] = ["negative", "Negative", "Polyspecific DAT and monospecific Differential DAT are negative with valid Check Cells (≥ 2+)."];
+        } else {
+          overallStatus = "pending"; interpretation = "Differential DAT Incomplete";
+          nextStep = iggStatus === "cc_missing" ? "Add 1 drop of Check Cells to the negative Anti-IgG tube (must be ≥ 2+)."
+            : c3Status === "five_min_pending" ? "Incubate the negative Anti-C3 tube for 5 minutes at RT and record under Five Minutes."
+            : c3Status === "cc_missing" ? "Add Check Cells to the negative Anti-C3 tube (must be ≥ 2+)."
+            : "Complete all required Differential DAT phases or clear the unindicated Differential DAT.";
+        }
+      } else if (diffActive && (diffIndicated || (!hasAnyPoly && hasAnyDiffEntry))) {
         if (iggPos && c3Neg) [overallStatus, interpretation, nextStep] = ["positive_igg", "Positive due to IgG", "Monospecific Anti-IgG positive; Anti-C3 negative (Immediate & 5 min, CC ≥ 2+)."];
         else if (iggNeg && c3Pos) [overallStatus, interpretation, nextStep] = ["positive_c3", "Positive due to C3", "Monospecific Anti-IgG negative (CC ≥ 2+); Anti-C3 positive."];
         else if (iggPos && c3Pos) [overallStatus, interpretation, nextStep] = ["positive_both", "Positive due to IgG and C3", "Both monospecific Anti-IgG and Anti-C3 are positive."];
@@ -764,8 +800,7 @@
             : c3Status === "cc_missing" ? "Add Check Cells to the negative Anti-C3 tube (must be ≥ 2+)."
             : "Complete all required Differential DAT phases to finalize interpretation.";
         }
-      } else if (polyStatus === "negative") { overallStatus = "negative"; interpretation = "Negative"; nextStep = "Polyspecific DAT negative with valid Check Cells (≥ 2+)."; }
-      else { overallStatus = "pending"; interpretation = polyStatus === "five_min_pending" ? "5-Min RT Incubation Required" : polyStatus === "cc_missing" ? "Check Cells Required" : "DAT Incomplete"; nextStep = polyNote; }
+      } else { overallStatus = "pending"; interpretation = polyStatus === "five_min_pending" ? "5-Min RT Incubation Required" : polyStatus === "cc_missing" ? "Check Cells Required" : "DAT Incomplete"; nextStep = polyNote; }
 
       return {
         hasAnyEntry, hasAnyPoly, hasAnyDiffEntry, polyStatus, polyNote, salStatus, salinePositive, polyCcStatus,
@@ -828,7 +863,10 @@
           CE.validateRowCompletenessAndCheckCells(cell.reactions, phases, loc, issues, rowTarget);
         }
       });
+      const seenAgs = new Set();
       (antigens || []).forEach(ag => {
+        if (seenAgs.has(ag)) addIssue(issues, "ERROR", `${panelLabel} [${ag}]`, `Duplicate antigen column "${ag}".`, blockTarget);
+        else seenAgs.add(ag);
         if (!Config.DOSAGE_DEPENDENT_ANTIGENS.has(ag) && !hasOwn(Config.DEFAULT_ANTIGEN_RULES, ag)) addIssue(issues, "WARNING", `${panelLabel} [${ag}]`, `Custom antigen "${ag}" is not in the standard chart (defaults to 1-cell exclusion).`, blockTarget);
         const partner = hasOwn(Config.ALLELIC_PAIRS, ag) ? Config.ALLELIC_PAIRS[ag] : null;
         if (partner && !agSet.has(partner)) addIssue(issues, "WARNING", `${panelLabel} [${ag}]`, `Antigen "${ag}" lacks allelic partner "${partner}"; homozygosity cannot be proven.`, blockTarget);
@@ -1030,17 +1068,22 @@
       const aboRhResult = CE.evaluateAboRhTyping(caseState, issues);
 
       const checkLot = (conc, reqConc, expDate, concLoc, concMsg, expLoc, target = null, checkExpiry = true) => {
-        if (conc !== reqConc) addIssue(issues, "ERROR", concLoc, concMsg, target);
-        if (checkExpiry && Utils.isExpiredDate(expDate)) addIssue(issues, "ERROR", expLoc, `Reagent lot expired on ${expDate}. Expired reagents must not be used for routine clinical testing.`, target);
+        let valid = true;
+        if (conc !== reqConc) { addIssue(issues, "ERROR", concLoc, concMsg, target); valid = false; }
+        if (checkExpiry && Utils.isExpiredDate(expDate)) {
+          addIssue(issues, "ERROR", expLoc, `Reagent lot expired on ${expDate}. Expired reagents must not be used for routine clinical testing.`, target);
+          valid = false;
+        }
+        return valid;
       };
       const mapRxns = (cells, phases, getStored) => cells.map(c => { const st = getStored(c) || {}; return { ...c, reactions: Object.fromEntries(phases.map(p => [p, st[p] ?? ""])) }; });
 
       const screenPhases = Config.METHOD_PHASES[caseState.screenMethod] || ["GEL"], screenReqConc = Utils.getRequiredConcentration(caseState.screenMethod);
       const screenLot = library.find(l => l.id === caseState.screenLotId) || null, hasAnyScreenRaw = Object.values(caseState.screenReactions || {}).some(CE.hasAnyRowEntry);
-      let screenCells = [], screenStatus = "awaiting";
+      let screenCells = [], screenStatus = "awaiting", screenLotValid = true;
       if (caseState.missingLotNotices?.screen) addIssue(issues, "ERROR", "Screen Lot Missing", caseState.missingLotNotices.screen, { tab: "type-screen", id: "screenLotSelect" });
       if (screenLot) {
-        checkLot(
+        screenLotValid = checkLot(
           screenLot.concentration, screenReqConc, screenLot.expDate,
           "Screen Concentration",
           `Screen method ${caseState.screenMethod} requires ${screenReqConc} cells, but lot ${screenLot.lotNumber} is ${screenLot.concentration}.`,
@@ -1051,7 +1094,8 @@
         screenCells = mapRxns(screenLot.cells, screenPhases, c => caseState.screenReactions[c.cellId]);
         CE.validateAntigramData(screenCells, screenLot.antigens, `Antibody Screen (${screenLot.lotNumber})`, screenPhases, false, issues, { tab: "type-screen", scope: "screen", containerId: "screenWorksheetContainer" });
         const validScreen = screenCells.filter(c => CE.hasAnyRowEntry(c.reactions) && !CE.isRowInvalid(c.reactions));
-        if (validScreen.some(c => CE.isCellPositive(c.reactions))) screenStatus = "positive";
+        if (!screenLotValid) screenStatus = "invalid";
+        else if (validScreen.some(c => CE.isCellPositive(c.reactions))) screenStatus = "positive";
         else if (screenCells.some(c => CE.isRowInvalid(c.reactions))) screenStatus = "invalid";
         else if (validScreen.length > 0 && validScreen.length < screenCells.length) {
           screenStatus = "incomplete"; const miss = screenCells.find(c => !CE.hasAnyRowEntry(c.reactions));
@@ -1081,7 +1125,7 @@
         const errCnt = issues.filter(i => i.severity === "ERROR").length, warnCnt = issues.filter(i => i.severity === "WARNING").length;
         const validationState = errCnt > 0 ? "errors" : warnCnt > 0 ? "warnings" : hasAnyTestingEntry ? "passed" : hasAnyDemoInput ? "no_tests" : "awaiting";
         return {
-          aboRhResult, investigationIndicated, screenLot, screenPhases, screenCells, screenStatus, panelLot, panelPhases, acReactions,
+          aboRhResult, investigationIndicated, screenLot, screenLotValid, screenPhases, screenCells, screenStatus, panelLot, panelLotValid: true, panelPhases, acReactions,
           screenFollowup: emptyFollowup(), antigens: [...Config.STANDARD_ANTIGENS], initialCells: [], states: {}, initialStates: {}, initialMarkings: {},
           followupTracking: {}, suspected: [], matchingCombos: [], activeComboIndex: 0, initialCros: [], remainingCros: [], phenoExcludedCros: [],
           lowFreq: [], unexplainedPos: [], contradictions: [], ro3: {}, hasAnyTested: false,
@@ -1098,25 +1142,25 @@
         });
       }
 
-      if (investigationIndicated || hasAnyPanelRaw || Boolean(caseState.panelLotUserSelected)) {
-        checkLot(
-          panelLot.concentration, panelReqConc, panelLot.expDate,
-          "Panel Concentration",
-          `Panel method ${caseState.panelMethod} requires ${panelReqConc} cells, but lot ${panelLot.lotNumber} is ${panelLot.concentration}.`,
-          `Panel Lot ${panelLot.lotNumber}`,
-          { tab: "investigation", id: "panelLotSelect" }
-        );
-      }
+      const panelLotValid = checkLot(
+        panelLot.concentration, panelReqConc, panelLot.expDate,
+        "Panel Concentration",
+        `Panel method ${caseState.panelMethod} requires ${panelReqConc} cells, but lot ${panelLot.lotNumber} is ${panelLot.concentration}.`,
+        `Panel Lot ${panelLot.lotNumber}`,
+        { tab: "investigation", id: "panelLotSelect" },
+        investigationIndicated || hasAnyPanelRaw || Boolean(caseState.panelLotUserSelected)
+      );
       const antigens = [...panelLot.antigens], initialCells = mapRxns(panelLot.cells, panelPhases, c => caseState.panelReactions[c.cellId]);
       CE.validateAntigramData(initialCells, antigens, `Antibody Panel (${panelLot.lotNumber})`, panelPhases, true, issues, { tab: "investigation", scope: "panel", containerId: "initialAntigramContainer" });
-      const { states, initialMarkings } = CE.evaluateInitialPanelExclusions(initialCells, antigens, settings, panelLot.lotNumber);
+      const { states, initialMarkings } = CE.evaluateInitialPanelExclusions(panelLotValid ? initialCells : [], antigens, settings, panelLot.lotNumber);
+      initialCells.forEach(c => { initialMarkings[c.cellId] ||= {}; });
       const initialStates = Utils.deepClone(states);
 
       const preparedSelectedBlocks = caseState.selectedCells.map(sc => {
         const scMethod = Config.METHOD_PHASES[sc.method] ? sc.method : "GEL IAT", scPhases = Config.METHOD_PHASES[scMethod];
         const matched = library.find(l => (sc.lotId && l.id === sc.lotId) || (sc.lotNumber && l.lotNumber === sc.lotNumber && l.type === "Selected Cells"));
         const scExpDate = String(sc.expDate || matched?.expDate || "").trim();
-        checkLot(
+        const lotValid = checkLot(
           sc.concentration, Utils.getRequiredConcentration(scMethod), scExpDate,
           `Selected Cells (${sc.lotNumber})`,
           `${scMethod} requires ${Utils.getRequiredConcentration(scMethod)} cells, but lot ${sc.lotNumber} is ${sc.concentration}.`,
@@ -1125,11 +1169,11 @@
         );
         const scCells = mapRxns(sc.cells, scPhases, c => c.reactions);
         CE.validateAntigramData(scCells, antigens, `${sc.name} (${sc.lotNumber})`, scPhases, false, issues, { tab: "investigation", scope: sc.id, blockSelector: `[data-sc-id="${sc.id}"]` });
-        return { block: sc, method: scMethod, phases: scPhases, expDate: scExpDate, cells: scCells };
+        return { block: sc, method: scMethod, phases: scPhases, expDate: scExpDate, cells: scCells, lotValid };
       });
 
       const toValid = (cells, mkKey, mkLbl) => cells.filter(c => CE.hasAnyRowEntry(c.reactions) && !CE.isRowInvalid(c.reactions)).map(c => ({ ...c, matchKey: mkKey(c), displayLabel: mkLbl(c) }));
-      const initialTested = toValid(initialCells, c => `panel:${c.cellId}`, c => c.cellId), hasAnyTested = initialTested.length > 0;
+      const initialTested = panelLotValid ? toValid(initialCells, c => `panel:${c.cellId}`, c => c.cellId) : [], hasAnyTested = initialTested.length > 0;
       if (hasAnyTested && (screenStatus === "negative" || screenStatus === "invalid")) {
         addIssue(issues, "WARNING", "Antibody Investigation",
           screenStatus === "negative"
@@ -1139,23 +1183,23 @@
       }
       const initialPattern = CE.matchAntibodyPatterns(initialTested, antigens, initialStates, caseState.selectedCombo, caseState.selectedComboIndex || 0);
       const pooledTested = [...initialTested];
-      if (hasAnyTested && screenLot && screenCells.length > 0) pooledTested.push(...toValid(screenCells, c => `screen:${c.cellId}`, c => `${screenLot.lotNumber}-${c.cellId}`));
-      if (hasAnyTested) preparedSelectedBlocks.forEach(ps => pooledTested.push(...toValid(ps.cells, c => `sc:${ps.block.id}:${c.cellId}`, c => `${ps.block.lotNumber}-${c.cellId}`)));
+      if (hasAnyTested && screenLotValid && screenLot && screenCells.length > 0) pooledTested.push(...toValid(screenCells, c => `screen:${c.cellId}`, c => `${screenLot.lotNumber}-${c.cellId}`));
+      if (hasAnyTested) preparedSelectedBlocks.forEach(ps => { if (ps.lotValid) pooledTested.push(...toValid(ps.cells, c => `sc:${ps.block.id}:${c.cellId}`, c => `${ps.block.lotNumber}-${c.cellId}`)); });
       const pooledPattern = hasAnyTested ? CE.matchAntibodyPatterns(pooledTested, antigens, initialStates, caseState.selectedCombo, caseState.selectedComboIndex || 0) : initialPattern;
       const { circled, lowFreqInitial, suspected, matchingCombos, activeComboIndex } = pooledPattern;
       let initialSuspected = initialPattern.suspected;
       if (initialPattern.matchingCombos.length > 1 && !caseState.selectedCombo && suspected.length > 0) initialSuspected = initialPattern.matchingCombos[CE.resolveActiveComboIndex(initialPattern.matchingCombos, suspected, activeComboIndex)] || initialPattern.suspected;
 
-      const ro3 = CE.initializeRuleOf3(initialCells, panelLot.lotNumber, suspected), followupTracking = {}, contradictions = [];
+      const ro3 = CE.initializeRuleOf3(panelLotValid ? initialCells : [], panelLot.lotNumber, suspected), followupTracking = {}, contradictions = [];
       let screenFollowup = emptyFollowup();
-      if (hasAnyTested && screenLot && screenCells.length > 0) {
+      if (hasAnyTested && screenLotValid && screenLot && screenCells.length > 0) {
         screenFollowup = CE.evaluateFollowupExclusionsAndRo3(screenLot, screenCells, antigens, states, ro3, suspected, followupTracking, settings);
         contradictions.push(...screenFollowup.contradictions.map(c => ({ ...c, sourceType: "screen" })));
       }
       const selectedCellResults = preparedSelectedBlocks.map(ps => {
-        const ev = hasAnyTested ? CE.evaluateFollowupExclusionsAndRo3(ps.block, ps.cells, antigens, states, ro3, suspected, followupTracking, settings) : emptyFollowup();
+        const ev = (hasAnyTested && ps.lotValid) ? CE.evaluateFollowupExclusionsAndRo3(ps.block, ps.cells, antigens, states, ro3, suspected, followupTracking, settings) : emptyFollowup();
         contradictions.push(...ev.contradictions.map(c => ({ ...c, sourceType: "sc", scId: ps.block.id })));
-        return { id: ps.block.id, block: ps.block, method: ps.method, phases: ps.phases, expDate: ps.expDate, cells: ps.cells, ...ev };
+        return { id: ps.block.id, block: ps.block, method: ps.method, phases: ps.phases, expDate: ps.expDate, cells: ps.cells, lotValid: ps.lotValid, ...ev };
       });
       const skippedDups = new Set();
       antigens.forEach(ag => (states[ag]?.duplicateDonorsSkipped || []).forEach(lbl => skippedDups.add(lbl)));
@@ -1182,7 +1226,7 @@
       });
       const remainingCros = hasAnyTested ? circled.filter(ag => !states[ag].excluded && !suspectedSet.has(ag)) : [];
       return finish({
-        screenFollowup, antigens, initialCells, states, initialStates, initialMarkings, followupTracking, suspected, matchingCombos, activeComboIndex,
+        panelLotValid, screenFollowup, antigens, initialCells, states, initialStates, initialMarkings, followupTracking, suspected, matchingCombos, activeComboIndex,
         initialCros: hasAnyTested ? circled.filter(ag => !initialSuspected.includes(ag)) : [], remainingCros, phenoExcludedCros,
         lowFreq: hasAnyTested ? lowFreqInitial.filter(ag => !suspected.includes(ag)) : [], unexplainedPos: [...pooledPattern.unexplainedPos], contradictions, ro3,
         selectedCellResults, phenoDisplayAntigens, phenoResults,

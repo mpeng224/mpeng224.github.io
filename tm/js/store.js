@@ -32,6 +32,11 @@
     if (scopes.includes(Store.ui.activeReactionTarget?.scope)) Store.ui.activeReactionTarget = null;
   };
   const clearEditorUiState = () => Object.assign(Store.libraryUi, { editingLotId: null, editorDraft: null, editorDirty: false });
+  const isMatchingLotForRole = (lotId, type, method) => {
+    if (!lotId) return true;
+    const lot = Store.library.find(l => l.id === lotId);
+    return Boolean(lot && lot.type === type && lot.concentration === Utils.getRequiredConcentration(method));
+  };
 
   const Store = {
     settings: Storage.loadSettings(),
@@ -236,8 +241,30 @@
       let changed = false;
       [["screen", "Screen"], ["panel", "Panel"]].forEach(([key, type]) => {
         if (Store.caseState.missingLotNotices?.[key]) return;
-        const matching = Store.library.filter(l => l.type === type && l.concentration === Utils.getRequiredConcentration(Store.caseState[`${key}Method`]));
-        if (!matching.some(l => l.id === Store.caseState[`${key}LotId`])) { Store.caseState[`${key}LotId`] = matching[0]?.id || ""; changed = true; }
+        const method = Store.caseState[`${key}Method`], reqConc = Utils.getRequiredConcentration(method);
+        const curId = Store.caseState[`${key}LotId`];
+        const matching = Store.library.filter(l => l.type === type && l.concentration === reqConc);
+        if (matching.some(l => l.id === curId)) return;
+        const hasCellRxns = Object.values(Store.caseState[`${key}Reactions`] || {}).some(CE.hasAnyRowEntry);
+        if (hasCellRxns) {
+          const curLot = Store.library.find(l => l.id === curId);
+          const desc = curLot
+            ? `${type} lot "${curLot.lotNumber || curLot.id}" (${curLot.type}, ${curLot.concentration}) is incompatible with ${method} (${reqConc} required)`
+            : `${type} lot "${String(curId || "unselected")}" is missing from your library`;
+          Store.caseState[`${key}LotId`] = "";
+          Store.caseState[`${key}LotUserSelected`] = false;
+          Store.caseState.missingLotNotices ||= {};
+          Store.caseState.missingLotNotices[key] = `${desc}. Existing reactions were preserved and not applied to another lot — restore the original lot or select a replacement lot.`;
+          changed = true;
+          return;
+        }
+        const nextLot = matching.find(l => !Utils.isExpiredDate(l.expDate)) || matching[0];
+        const nextId = nextLot?.id || "";
+        if (curId !== nextId) {
+          Store.caseState[`${key}LotId`] = nextId;
+          Store.caseState[`${key}LotUserSelected`] = false;
+          changed = true;
+        }
       });
       if (changed) Actions.invalidateInvestigationCache();
     },
@@ -260,8 +287,16 @@
     },
     setScreenMethod: (m) => Actions.setMethodFor("screen", m),
     setPanelMethod: (m) => Actions.setMethodFor("panel", m),
-    setScreenLot(lotId) { Object.assign(Store.caseState, { screenLotId: lotId, screenLotUserSelected: Boolean(lotId), screenReactions: {} }); delete Store.caseState.missingLotNotices.screen; clearTargetScopes("screen"); Actions.invalidateInvestigationCache(); },
+    setScreenLot(lotId) {
+      if (!isMatchingLotForRole(lotId, "Screen", Store.caseState.screenMethod)) return false;
+      Object.assign(Store.caseState, { screenLotId: lotId, screenLotUserSelected: Boolean(lotId), screenReactions: {} });
+      delete Store.caseState.missingLotNotices.screen;
+      clearTargetScopes("screen");
+      Actions.invalidateInvestigationCache();
+      return true;
+    },
     setPanelLot(lotId) {
+      if (!isMatchingLotForRole(lotId, "Panel", Store.caseState.panelMethod)) return false;
       Object.assign(Store.caseState, {
         panelLotId: lotId,
         panelLotUserSelected: Boolean(lotId),
@@ -273,6 +308,7 @@
       delete Store.caseState.missingLotNotices.panel;
       clearTargetScopes("panel");
       Actions.invalidateInvestigationCache();
+      return true;
     },
     setReactionValue(scope, rowType, cellId, phase, value) {
       if (scope === "abo" || scope === "weakd") {
@@ -357,8 +393,16 @@
       Store.library = Store.library.filter(l => l.id !== lot.id);
       Store.libraryUi.expandedLotIds.delete(lot.id);
       if (Store.libraryUi.editingLotId === lot.id) clearEditorUiState();
-      if (Store.caseState.screenLotId === lot.id) Object.assign(Store.caseState, { screenLotId: "", screenReactions: {} });
-      if (Store.caseState.panelLotId === lot.id) Object.assign(Store.caseState, { panelLotId: "", panelReactions: {}, selectedCombo: null, selectedComboIndex: 0 });
+      if (Store.caseState.screenLotId === lot.id) {
+        Object.assign(Store.caseState, { screenLotId: "", screenLotUserSelected: false, screenReactions: {} });
+        delete Store.caseState.missingLotNotices?.screen;
+        clearTargetScopes("screen");
+      }
+      if (Store.caseState.panelLotId === lot.id) {
+        Object.assign(Store.caseState, { panelLotId: "", panelLotUserSelected: false, panelReactions: {}, panelAutocontrol: {}, phenoDismissed: [], selectedCombo: null, selectedComboIndex: 0 });
+        delete Store.caseState.missingLotNotices?.panel;
+        clearTargetScopes("panel");
+      }
       const saved = Storage.saveLibrary(Store.library); Actions.reconcileActiveLots(); Actions.invalidateInvestigationCache();
       return { lot, saved };
     },
@@ -415,8 +459,9 @@
       const donorIdMap = new Map();
       const importedDonors = (Array.isArray(cs.donorUnits) ? cs.donorUnits : []).filter(isPlainObj).map(u => {
         const rawId = typeof u.id === "string" ? u.id : "", safeId = Utils.sanitizeId(rawId, "du");
+        const rawAbo = String(u.aboRh ?? "").trim();
         if (rawId && rawId !== safeId) donorIdMap.set(rawId, safeId);
-        return { id: safeId, unitNumber: String(u.unitNumber ?? ""), aboRh: String(u.aboRh ?? ""), reactions: normRxns(u.reactions) };
+        return { id: safeId, unitNumber: String(u.unitNumber ?? ""), aboRh: Config.ABO_RH_OPTIONS.includes(rawAbo) ? rawAbo : "", reactions: normRxns(u.reactions) };
       });
       const importedPheno = {};
       if (isPlainObj(cs.phenotyping)) Object.entries(cs.phenotyping).forEach(([k, card]) => {

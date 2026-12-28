@@ -187,14 +187,24 @@
         if (lines.length < 2) throw new Error("CSV must include a header row and at least 1 cell row.");
         const rawHeaders = Utils.parseCsvLine(lines[0]);
         while (rawHeaders.length > 0 && !String(rawHeaders[rawHeaders.length - 1] || "").trim()) rawHeaders.pop();
-        const roles = { cell: -1, rh: -1, donor: -1 }, agCols = [];
+        const roles = { cell: -1, rh: -1, donor: -1 }, agCols = [], seenAgs = new Set(), dupAgs = new Set();
         rawHeaders.forEach((h, idx) => {
-          const norm = h.trim().toLowerCase();
+          const agName = h.trim(), norm = agName.toLowerCase();
           if (!norm || norm === "flag") return;
           if (["cell", "cell #", "cell#", "cell id", "cellid"].includes(norm)) roles.cell = idx;
           else if (["rh-hr", "rh", "rh phenotype", "rhesus"].includes(norm)) roles.rh = idx;
           else if (["donor", "donor #", "donor#", "donor id", "donorid"].includes(norm)) roles.donor = idx;
-          else if (Utils.isSafeObjectKey(h.trim())) agCols.push({ name: h.trim(), idx });
+          else if (Utils.isSafeObjectKey(agName)) {
+            if (seenAgs.has(agName)) {
+              if (!dupAgs.has(agName)) {
+                dupAgs.add(agName);
+                addIssue(issues, "ERROR", `CSV Header [${agName}]`, `Duplicate antigen column "${agName}" in CSV header.`);
+              }
+            } else {
+              seenAgs.add(agName);
+              agCols.push({ name: agName, idx });
+            }
+          }
         });
         if (roles.cell === -1) throw new Error('CSV is missing a "Cell" header column.');
         if (agCols.length === 0) throw new Error("CSV contains no antigen columns.");

@@ -204,3 +204,88 @@ test("importCasePayload normalizes missing/invalid fields and remaps unsafe dono
   assert.deepEqual({ ...cs.phenotyping.K.donors[safeDonorId] }, { result: "0", cc: "2+" });
   assert.equal(toasts.length, 1);
 });
+
+test("parseImportedLotFile rejects duplicate antigen headers case-sensitively and preserves first column", () => {
+  const { Storage } = createStorageSandbox();
+  const csvDup = [
+    "# Name,Dup Test",
+    "# Type,Panel",
+    "# Concentration,0.8%",
+    "# Lot,DT01",
+    "# Exp,2099-01-01",
+    "Cell,Rh-hr,Donor,K,k,K",
+    "1,R1R1,D1,+,+,0",
+  ].join("\n");
+  const parsedDup = Storage.parseImportedLotFile(csvDup, "dup.csv");
+  assert.ok(parsedDup.errors.some(e => /Duplicate antigen column "K"/i.test(e.message)));
+  assert.deepEqual([...parsedDup.lot.antigens], ["K", "k"]);
+  assert.equal(parsedDup.lot.cells[0].antigens.K, "+");
+  assert.equal(parsedDup.lot.cells[0].antigens.k, "+");
+
+  const jsonDup = JSON.stringify({
+    name: "Dup JSON",
+    type: "Panel",
+    concentration: "0.8%",
+    lotNumber: "DJ01",
+    antigens: ["K", "k", "K"],
+    cells: [{ cellId: "1", rh: "R1R1", donor: "D1", antigens: { K: "+", k: "+" } }],
+  });
+  const parsedJson = Storage.parseImportedLotFile(jsonDup, "dup.json");
+  assert.ok(parsedJson.errors.some(e => /Duplicate antigen column "K"/i.test(e.message)));
+});
+
+test("Store guards lot-reaction binding integrity and normalizes donor aboRh on import", () => {
+  const backing = new Map();
+  const sandbox = {
+    window: {},
+    document: { getElementById: () => null, querySelectorAll: () => [] },
+    localStorage: {
+      getItem: (k) => (backing.has(k) ? backing.get(k) : null),
+      setItem: (k, v) => { backing.set(String(k), String(v)); },
+      removeItem: (k) => { backing.delete(String(k)); },
+      clear: () => { backing.clear(); },
+    },
+    structuredClone: globalThis.structuredClone,
+    crypto: globalThis.crypto,
+    console,
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(tmDir, "js/config.js"), "utf8"), sandbox);
+  vm.runInContext(fs.readFileSync(path.join(tmDir, "js/clinical-engine.js"), "utf8"), sandbox);
+  vm.runInContext(fs.readFileSync(path.join(tmDir, "js/storage.js"), "utf8"), sandbox);
+  vm.runInContext(fs.readFileSync(path.join(tmDir, "js/store.js"), "utf8"), sandbox);
+  sandbox.TM.UI = { renderAll: () => {}, showToast: () => {}, openConfirm: () => {} };
+  const { Store, Actions } = sandbox.TM;
+
+  Store.library = [
+    { id: "p08_a", name: "P08 A", type: "Panel", concentration: "0.8%", lotNumber: "8PA1", expDate: "2099-01-01", antigens: ["K"], cells: [{ cellId: "1", rh: "R1R1", donor: "D1", antigens: { K: "+" } }] },
+    { id: "p08_b", name: "P08 B", type: "Panel", concentration: "0.8%", lotNumber: "8PA2", expDate: "2099-01-01", antigens: ["K"], cells: [{ cellId: "1", rh: "rr", donor: "D2", antigens: { K: "0" } }] },
+    { id: "p35", name: "P35", type: "Panel", concentration: "3-5%", lotNumber: "3PA1", expDate: "2099-01-01", antigens: ["K"], cells: [{ cellId: "1", rh: "rr", donor: "D3", antigens: { K: "0" } }] },
+  ];
+  Actions.clearCase();
+  assert.equal(Actions.setPanelLot("p08_a"), true);
+  assert.equal(Actions.setPanelLot("p35"), false);
+  assert.equal(Store.caseState.panelLotId, "p08_a");
+
+  Actions.setReactionValue("panel", "cell", "1", "GEL", "2+");
+  Store.libraryUi.editingLotId = "p08_a";
+  Actions.saveEditedLot({ ...structuredClone(Store.library[0]), concentration: "3-5%" });
+  assert.equal(Store.caseState.panelLotId, "");
+  assert.ok(Store.caseState.missingLotNotices.panel);
+  assert.equal(Store.caseState.panelReactions["1"].GEL, "2+");
+
+  Actions.importCasePayload({
+    caseState: {
+      patient: { name: "Imp" },
+      panelMethod: "UNKNOWN",
+      panelLotId: "p35",
+      panelReactions: { "1": { GEL: "2+" } },
+      donorUnits: [{ id: "u1", unitNumber: "W1", aboRh: "O", reactions: { AHG: "0" } }],
+    },
+  });
+  assert.equal(Store.caseState.panelLotId, "");
+  assert.ok(Store.caseState.missingLotNotices.panel);
+  assert.equal(Store.caseState.donorUnits[0].aboRh, "");
+});

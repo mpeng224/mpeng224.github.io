@@ -840,9 +840,11 @@
       const ptSt = ptMap[pr.patientStatus] || ["", html`<span class="muted-note">Pending</span>`];
       const ctrlRow = (ck, title, cid, pref, lbl, ev) => {
         const cr = c[ck] || {}, fL = focusInvalidAttrs(errMaps, `pheno:${ag}:${pref}Lot`), fC = focusInvalidAttrs(errMaps, `pheno:${ag}:${pref}Cell`);
-        const isPos = ck === "posCtrl", st = ev.status;
-        const rCls = (isPos ? ["neg", "cc_missing", "invalid"] : ["pos", "cc_missing", "invalid"]).includes(st) ? "row-err" : st === (isPos ? "pos" : "neg") ? "row-ok" : "";
-        const b = isPos
+        const isPos = ck === "posCtrl", st = ev.status, wrongAg = isPos ? Boolean(pr.posCtrlWrongAg) : Boolean(pr.negCtrlWrongAg);
+        const rCls = wrongAg || (isPos ? ["neg", "cc_missing", "invalid"] : ["pos", "cc_missing", "invalid"]).includes(st) ? "row-err" : st === (isPos ? "pos" : "neg") ? "row-ok" : "";
+        const b = wrongAg
+          ? badge("badge-err", isPos ? "FAIL (Ag− Cell)" : "FAIL (Ag+ Cell)")
+          : isPos
           ? (st === "pos" ? badge("badge-ok", "Pass (+)") : (st === "neg" || st === "cc_missing") ? badge("badge-err", "FAIL (Neg)") : st === "invalid" ? badge("badge-err", "Invalid") : html`<span class="muted-note">Required</span>`)
           : (st === "neg" ? badge("badge-ok", "Pass (0)")
             : st === "pos" ? badge("badge-err", "FAIL (Pos)")
@@ -954,7 +956,8 @@
         : ["badge-neutral", `AC (${acStr}): Not Entered`];
       const allRo3 = res.suspected.length > 0 && res.suspected.every(ag => res.ro3[ag]?.met);
       const hasDisc = res.contradictions.length > 0 || res.unexplainedPos.length > 0;
-      const [ovCls, ovTxt] = !res.hasAnyTested ? ["badge-neutral", "Awaiting Panel Reactions"]
+      const [ovCls, ovTxt] = (res.panelLot && res.panelLotValid === false) ? ["badge-err", "Invalid Panel Lot — Repeat Required"]
+        : !res.hasAnyTested ? ["badge-neutral", "Awaiting Panel Reactions"]
         : hasDisc ? ["badge-err", "Discrepancy — Review Reactivity & Exclusions"]
         : res.suspected.length && allRo3 && !res.remainingCros.length ? ["badge-ok", "Workup Complete (Ro3 Met, 0 Remaining CROs)"]
         : res.suspected.length ? ["badge-warn", `In Progress — ${res.remainingCros.length} CRO(s) • Ro3 ${allRo3 ? "Met" : "Incomplete"}`]
@@ -1201,6 +1204,7 @@
                       ? (xm.historyOfIrregularAb ? badge("badge-warn", "Historical Ab (Verify Ag−)") : html`<span class="muted-note">${isIs ? "Not required (IS XM)" : "None required"}</span>`)
                       : html`<div class="xm-pheno-pills">${ur.reqPhenos.map(p => badge(p.status === "neg" ? "badge-ok" : ["pos", "qc_failed", "invalid", "cc_missing"].includes(p.status) ? "badge-err" : "badge-warn", html`${UI.formatAntigenHtml(p.antigen)}: ${p.label}`))}</div>`;
                     const aboNote = ur.aboCheck.status === "abo_incompatible" ? html`<div class="outcome-err" style="font-size:11px; margin-top:2px;">ABO Incompatible</div>`
+                      : ur.aboCheck.status === "invalid" ? html`<div class="outcome-err" style="font-size:11px; margin-top:2px;">${ur.aboCheck.message}</div>`
                       : ur.aboCheck.status === "compatible_non_identical" ? html`<div class="outcome-warn" style="font-size:11px; margin-top:2px;">Non-identical (Warn)</div>`
                       : ur.aboCheck.status === "missing" ? html`<div class="outcome-warn" style="font-size:11px; margin-top:2px;">${ur.aboCheck.message}</div>` : "";
                     return html`<tr data-k="xm:${u.id}" class="${rc}">
@@ -1260,6 +1264,7 @@
       const pCcReason = dr.salinePositive ? "Not applicable — Saline Control is positive" : "Not applicable — Polyspecific AHG is positive";
       const [diC, diT] = dr.salinePositive ? ["badge-err", "Not Indicated (Saline Control Positive)"]
         : dr.diffIndicated ? (["positive_igg", "positive_c3", "positive_both"].includes(dr.overallStatus) ? ["badge-ok", `Complete — ${dr.interpretation}`] : ["badge-warn", "Required — Positive Polyspecific DAT"])
+        : dr.overallStatus === "discrepancy" ? ["badge-err", dr.interpretation]
         : dr.polyStatus === "negative" ? ["badge-neutral", "Not Indicated (Poly DAT Negative)"]
         : dr.diffActive ? ["badge-blue", "Active (Manual Override)"] : ["badge-neutral", "Indicated if Poly AHG Positive"];
       const polyCallout = POLY_CALLOUTS[dr.polyStatus]?.()
@@ -1273,7 +1278,7 @@
         dr.c3Status === "five_min_pending" && callout("info", "Anti-C3 Negative at Immediate — 5-Minute RT Incubation Required:", html`Incubate the <strong>C3</strong> tube for 5 minutes at room temperature and record under Five Minutes.`),
         dr.c3Status === "cc_missing" && callout("warn", "Anti-C3 Negative at 5 Minutes — Check Cells Required:", html`Add Check Cells to the negative <strong>C3</strong> tube (must be ≥ 2+).`),
         dr.c3Status === "invalid_cc" && callout("err", "Invalid Anti-C3 (Check Cells < 2+):", "Repeat Differential DAT Anti-C3 testing."),
-        dr.overallStatus === "discrepancy" && callout("err", "DAT Discrepancy:", "Polyspecific AHG reacted positive, but both monospecific Anti-IgG (CC ≥ 2+) and Anti-C3 (Immediate & 5 min, CC ≥ 2+) are negative. Verify reagents/labeling and repeat testing."),
+        dr.overallStatus === "discrepancy" && callout("err", "DAT Discrepancy:", dr.nextStep),
       ].filter(Boolean);
       const stepLi = (st, text) => {
         const [c, s] = { done: ["is-done", "✓"], next: ["is-next", "!"], err: ["is-err", "✕"], skip: ["is-skip", "-"] }[st] || ["", "•"];
