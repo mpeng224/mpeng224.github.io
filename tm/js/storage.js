@@ -20,7 +20,7 @@
   };
 
   const downloadCsv = (filename, rows) => {
-    const csv = rows.map(r => r.map(Utils.csvEscape).join(",")).join("\n") + "\n";
+    const csv = `${rows.map(r => r.map(Utils.csvEscape).join(",")).join("\n")}\n`;
     Utils.downloadFile(filename, csv, "text/csv;charset=utf-8");
   };
   const caseExportSlug = (tsNumber, fallback) => {
@@ -249,7 +249,7 @@
           id: Utils.generateId("lot"), name: resolvedName,
           type: Config.VALID_LOT_TYPES.has(csvMeta.type) ? csvMeta.type : (/selected|panel\s*b/i.test(resolvedName) ? "Selected Cells" : cells.length <= 4 ? "Screen" : "Panel"),
           concentration: Config.VALID_CONCENTRATIONS.has(csvMeta.concentration) ? csvMeta.concentration : Utils.inferConcentration(resolvedName),
-          lotNumber: csvMeta.lotNumber || ("IMP-" + String(Date.now()).slice(-4)), expDate: csvMeta.expDate || "", antigens: agCols.map(a => a.name), cells,
+          lotNumber: csvMeta.lotNumber || `IMP-${String(Date.now()).slice(-4)}`, expDate: csvMeta.expDate || "", antigens: agCols.map(a => a.name), cells,
         });
       }
       if (!candidateLot.name) addIssue(issues, "ERROR", "Lot", "Missing Reagent Name.");
@@ -262,9 +262,9 @@
       const datRes = res.datResult || { hasAnyEntry: false };
       if (!res.panelLot && !res.screenLot && !abo.hasAnyEntry && !datRes.hasAnyEntry && (res.crossmatchResult?.unitResults?.length || 0) === 0) return false;
       const rowFlag = rxns => CE.isRowInvalid(rxns) ? "INVALID" : CE.isCellValidPositive(rxns) ? "*" : "";
-      const pushCellRows = (cells, ags, phases, marks) => cells.forEach(c => rows.push([
+      const pushCellRows = (cells, ags, phases, marks) => cells.forEach(c => { rows.push([
         rowFlag(c.reactions), c.cellId, c.rh, c.donor, ...ags.map(ag => `${c.antigens[ag] ?? "/"}${marks[c.cellId]?.[ag] || ""}`), ...phases.map(p => c.reactions[p] ?? ""),
-      ]));
+      ]); });
       const customPairs = Object.keys(settings.antigenOverrides || {}).map(ag => {
         const eff = CE.getEffectiveRule(ag, settings); return `${ag}=${eff.inheritsGlobal ? "Global" : CE.describeRule(eff.rule)}`;
       });
@@ -348,7 +348,7 @@
           ],
           ["Donor Unit #", "Donor ABO/Rh", "Required Phenotypes", ...xm.phases, "Xmatch Compat", "Notes"]
         );
-        xm.unitResults.forEach(ur => rows.push([ur.unit.unitNumber || ur.unitLabel, ur.unit.aboRh || "", ur.reqPhenos.map(p => `${p.antigen}: ${p.label}`).join("; ") || "None required", ...xm.phases.map(p => ur.reactions[p] ?? ""), ur.compat, [...ur.reasons, ...ur.warnings].join("; ")]));
+        xm.unitResults.forEach(ur => { rows.push([ur.unit.unitNumber || ur.unitLabel, ur.unit.aboRh || "", ur.reqPhenos.map(p => `${p.antigen}: ${p.label}`).join("; ") || "None required", ...xm.phases.map(p => ur.reactions[p] ?? ""), ur.compat, [...ur.reasons, ...ur.warnings].join("; ")]); });
         rows.push([]);
       }
       if (datRes.hasAnyEntry) {

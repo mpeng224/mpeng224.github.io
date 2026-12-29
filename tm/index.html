@@ -20,11 +20,11 @@
       </div>
     </div>
     <nav class="nav-tabs" aria-label="Main Navigation">
-      <button class="nav-tab active" data-tab="type-screen">Type and Screen</button>
-      <button class="nav-tab" data-tab="investigation">Antibody Investigation<span id="invNavBadge" class="nav-dot hidden" title=""></span></button>
-      <button class="nav-tab" data-tab="crossmatch">Crossmatch</button>
-      <button class="nav-tab" data-tab="dat">DAT</button>
-      <button class="nav-tab" data-tab="settings">Settings<span id="settingsNavBadge" class="nav-dot hidden" title=""></span></button>
+      <button type="button" class="nav-tab active" data-tab="type-screen">Type and Screen</button>
+      <button type="button" class="nav-tab" data-tab="investigation">Antibody Investigation<span id="invNavBadge" class="nav-dot hidden" title=""></span></button>
+      <button type="button" class="nav-tab" data-tab="crossmatch">Crossmatch</button>
+      <button type="button" class="nav-tab" data-tab="dat">DAT</button>
+      <button type="button" class="nav-tab" data-tab="settings">Settings<span id="settingsNavBadge" class="nav-dot hidden" title=""></span></button>
     </nav>
   </header>
 
@@ -46,12 +46,12 @@
     <div class="modal modal-xl">
       <div class="modal-header">
         <span id="selectedCellsModalTitle">Add Selected Cells</span>
-        <button class="btn btn-sm" data-close-modal="selectedCellsModal" aria-label="Close Modal">✕</button>
+        <button type="button" class="btn btn-sm" data-close-modal="selectedCellsModal" aria-label="Close Modal">✕</button>
       </div>
       <div class="modal-body" id="selectedCellsModalBody"></div>
       <div class="modal-footer">
-        <button class="btn" data-close-modal="selectedCellsModal">Cancel</button>
-        <button class="btn btn-primary" id="btnConfirmAddSelected">Add Selected Cells to Investigation</button>
+        <button type="button" class="btn" data-close-modal="selectedCellsModal">Cancel</button>
+        <button type="button" class="btn btn-primary" id="btnConfirmAddSelected">Add Selected Cells to Investigation</button>
       </div>
     </div>
   </div>
@@ -60,12 +60,12 @@
     <div class="modal modal-sm">
       <div class="modal-header">
         <span id="confirmTitle">Confirm Action</span>
-        <button class="btn btn-sm" data-close-modal="confirmModal" aria-label="Close">✕</button>
+        <button type="button" class="btn btn-sm" data-close-modal="confirmModal" aria-label="Close">✕</button>
       </div>
       <div class="modal-body"><p id="confirmMessage" style="margin:0; font-size:13.5px; white-space:pre-line;"></p></div>
       <div class="modal-footer">
-        <button class="btn" id="btnConfirmCancel" data-close-modal="confirmModal">Cancel</button>
-        <button class="btn btn-danger" id="btnConfirmProceed">Confirm</button>
+        <button type="button" class="btn" id="btnConfirmCancel" data-close-modal="confirmModal">Cancel</button>
+        <button type="button" class="btn btn-danger" id="btnConfirmProceed">Confirm</button>
       </div>
     </div>
   </div>

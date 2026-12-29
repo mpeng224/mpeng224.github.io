@@ -23,9 +23,9 @@
   const hasAnyValues = (vals) => vals.some(v => !Config.NOT_TESTED_GRADES.has(lowTrim(v)));
   const collectDroppedPhases = (rows, nextPhases) => {
     const nextSet = new Set(nextPhases), dropped = new Set();
-    rows.forEach(row => Object.entries(row || {}).forEach(([p, g]) => {
+    rows.forEach(row => { Object.entries(row || {}).forEach(([p, g]) => {
       if (!nextSet.has(p) && !Config.NOT_TESTED_GRADES.has(lowTrim(g))) dropped.add(p);
-    }));
+    }); });
     return [...dropped];
   };
   const clearTargetScopes = (...scopes) => {
@@ -352,7 +352,11 @@
         const copy = Utils.deepClone(ext); if (usedIds.has(copy.id)) copy.id = Utils.generateId("lot");
         usedIds.add(copy.id); Store.library.push(copy); existingByKey.set(key, Store.library.length - 1); seededKeys.add(key); addedCount++;
       });
-      const saved = (addedCount > 0 || updatedCount > 0 || !Store.hadSavedLibraryOnBoot) ? (Store.hadSavedLibraryOnBoot = true, Storage.saveLibrary(Store.library)) : true;
+      let saved = true;
+      if (addedCount > 0 || updatedCount > 0 || !Store.hadSavedLibraryOnBoot) {
+        Store.hadSavedLibraryOnBoot = true;
+        saved = Storage.saveLibrary(Store.library);
+      }
       if (lots.length > 0) Storage.saveSeededLotKeys(seededKeys);
       if (version) Storage.saveLibraryVersion(version);
       if (addedCount > 0 || updatedCount > 0) { Actions.reconcileActiveLots(); Actions.invalidateInvestigationCache(); }
@@ -381,7 +385,7 @@
     },
     duplicateLibraryLot(lotId) {
       const src = Store.library.find(l => l.id === lotId); if (!src) return null;
-      const copy = { ...Utils.deepClone(src), id: Utils.generateId("lot"), lotNumber: src.lotNumber + "-COPY" };
+      const copy = { ...Utils.deepClone(src), id: Utils.generateId("lot"), lotNumber: `${src.lotNumber}-COPY` };
       Store.library.push(copy); const saved = Storage.saveLibrary(Store.library); Actions.invalidateInvestigationCache();
       return { copy, saved };
     },
@@ -422,10 +426,10 @@
     discardSettingsDraft() { Store.settingsUi.draft = Utils.deepClone(Store.settings); Store.settingsUi.dirty = false; },
     resetSettingsDraftToDefaults() { Store.settingsUi.draft = Config.buildDefaultSettings(); Store.settingsUi.dirty = !Storage.areSettingsEqual(Store.settings, Store.settingsUi.draft); },
     async clearAllCache() {
-      try { Object.values(Config.STORAGE_KEYS).forEach(k => localStorage.removeItem(k)); } catch (err) { console.warn("Cache clear warning:", err); }
+      try { Object.values(Config.STORAGE_KEYS).forEach(k => { localStorage.removeItem(k); }); } catch (err) { console.warn("Cache clear warning:", err); }
       Store.settings = Config.buildDefaultSettings(); Store.settingsUi.draft = Utils.deepClone(Store.settings);
       Object.assign(Store.settingsUi, { dirty: false, filterText: "", modifiedOnly: false });
-      ["expandedSections", "expandedAntigens", "expandedCategories", "expandedSystems"].forEach(k => Store.settingsUi[k].clear());
+      ["expandedSections", "expandedAntigens", "expandedCategories", "expandedSystems"].forEach(k => { Store.settingsUi[k].clear(); });
       Store.hadSavedLibraryOnBoot = false;
       const loaded = await Storage.loadExternalLibraryLots();
       const { saved: savedLib } = Actions.syncExternalLibraryLots(loaded.lots, { replaceAll: true, version: loaded.version });

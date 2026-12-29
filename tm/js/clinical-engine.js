@@ -225,7 +225,7 @@
       const pick = (types) => types.size === 1 && types.has("homo") ? [...st.followupHomoCells]
         : types.size === 1 && types.has("hetero") ? [...st.followupHeteroCells] : [...st.followupAllCells];
       const sat = st.excluded ? pathways.find(pw => CE.isPathwayMet(pw, st.homoCells.length, st.heteroCells.length)) : null;
-      return pick(new Set((sat ? sat : pathways.flatMap(pw => pw)).map(cl => cl.type)));
+      return pick(new Set((sat ? sat : pathways.flat()).map(cl => cl.type)));
     },
     formatSuspectedAntibodyText: (ag, ro3Met) => ro3Met ? `Anti-${ag}` : `Probable Anti-${ag}`,
 
@@ -450,7 +450,7 @@
 
     isPhenoPositiveGrade(grade) { const s = lowTrim(grade); return s === "+" || s === "+s" || s === "pos" || CE.isPositiveReaction(s); },
     isValidPhenoGrade(grade) { const s = lowTrim(grade); return s !== "o" && (s === "+" || s === "+s" || s === "pos" || Config.VALID_REACTION_GRADES.has(s)); },
-    evaluatePhenotypeSampleRow(rowData, requiresCc, label, issues, isNegativeExpected = false, targetBase = null) {
+    evaluatePhenotypeSampleRow(rowData, requiresCc, label, issues, _isNegativeExpected = false, targetBase = null) {
       const mkTarget = phase => targetBase ? { ...targetBase, phase } : null;
       const resRaw = String(rowData?.result ?? "").trim(), ccRaw = String(rowData?.cc ?? "").trim();
       const resLow = resRaw.toLowerCase(), ccLow = ccRaw.toLowerCase();
@@ -485,7 +485,7 @@
       }
       return { status: isPos ? "pos" : "neg", hasEntry: true, ccStatus: "not_required", ccInvalid: false, gradeInvalid: false };
     },
-    evaluatePhenotypeCard(ag, cardData, caseState, library, isSuspected, issues, isCroCandidate = false) {
+    evaluatePhenotypeCard(ag, cardData, caseState, library, isSuspected, issues, _isCroCandidate = false) {
       const card = cardData || makeEmptyPhenoCard();
       const method = Config.PHENO_METHODS.includes(card.method) ? card.method : "IS";
       const requiresCc = method === "IAT", locPrefix = `Phenotyping Anti-${ag}`, pScope = `pheno:${ag}`;
@@ -617,7 +617,7 @@
         const reactions = Object.fromEntries(phases.map(p => [p, unit.reactions?.[p] ?? ""]));
         const hasXmEntry = CE.hasAnyRowEntry(reactions), xmTargetBase = { tab: "crossmatch", scope: "xm", rowType: "donor", cellId: unit.id };
         if (hasXmEntry) {
-          phases.forEach(p => CE.validateReactionGrade(reactions[p], `${loc} [${p}]`, issues, { ...xmTargetBase, phase: p }));
+          phases.forEach(p => { CE.validateReactionGrade(reactions[p], `${loc} [${p}]`, issues, { ...xmTargetBase, phase: p }); });
           CE.validateRowCompletenessAndCheckCells(reactions, phases, loc, issues, xmTargetBase);
           if (isIsMethod && CE.parseReactionStrength(reactions["I.S."]) === 0.5) addIssue(issues, "WARNING", `${loc} [I.S.]`, "Immediate Spin (IS) crossmatch is read macroscopically only (0, 1+, 2+, 3+, 4+, or H) per SOP — confirm macroscopic grading.", { ...xmTargetBase, phase: "I.S." });
         }
@@ -923,12 +923,12 @@
       if (!cells?.length) { addIssue(issues, "ERROR", panelLabel, "Antigram contains no donor cells.", blockTarget); return; }
       const seenIds = new Set(), agSet = new Set(antigens || []);
       cells.forEach((cell, idx) => {
-        const cid = String(cell.cellId || "").trim(), loc = `${panelLabel} Cell ${cid || "#" + (idx + 1)}`;
+        const cid = String(cell.cellId || "").trim(), loc = `${panelLabel} Cell ${cid || `#${idx + 1}`}`;
         const rowTarget = targetCtx && cid ? { tab: targetCtx.tab, scope: targetCtx.scope, rowType: "cell", cellId: cid, fallbackSelector: targetCtx.blockSelector } : blockTarget;
         if (!cid) addIssue(issues, "ERROR", loc, "Missing Cell ID.", blockTarget);
         else if (seenIds.has(cid)) addIssue(issues, "ERROR", loc, `Duplicate Cell ID "${cid}".`, rowTarget);
         else seenIds.add(cid);
-        (antigens || []).forEach(ag => CE.validateAntigenValue(cell.antigens?.[ag], `${loc} [${ag}]`, issues, rowTarget));
+        (antigens || []).forEach(ag => { CE.validateAntigenValue(cell.antigens?.[ag], `${loc} [${ag}]`, issues, rowTarget); });
         if (agSet.has("D")) {
           const dVal = CE.normalizeAntigenVal(cell.antigens?.D), rh = String(cell.rh || "").trim();
           if (dVal === "+" && !rh) addIssue(issues, "WARNING", loc, "D is '+' but Rh-hr notation is blank (D zygosity defaults to '/').", rowTarget);
@@ -942,7 +942,7 @@
           if (agSet.has(a1) && agSet.has(a2) && CE.normalizeAntigenVal(cell.antigens?.[a1]) === "0" && CE.normalizeAntigenVal(cell.antigens?.[a2]) === "0") addIssue(issues, "WARNING", loc, `Both ${a1} and ${a2} are '0'. Confirm rare null donor and not a transcription error.`, rowTarget);
         });
         if (phases && cell.reactions) {
-          phases.forEach(p => CE.validateReactionGrade(cell.reactions[p], `${loc} [${p}]`, issues, rowTarget ? { ...rowTarget, phase: p } : null));
+          phases.forEach(p => { CE.validateReactionGrade(cell.reactions[p], `${loc} [${p}]`, issues, rowTarget ? { ...rowTarget, phase: p } : null); });
           CE.validateRowCompletenessAndCheckCells(cell.reactions, phases, loc, issues, rowTarget);
         }
       });
@@ -1225,7 +1225,7 @@
       const acReactions = Object.fromEntries(panelPhases.map(p => [p, caseState.panelAutocontrol?.[p] ?? ""]));
       const hasAnyPanelRaw = Object.values(caseState.panelReactions || {}).some(CE.hasAnyRowEntry) || CE.hasAnyRowEntry(acReactions);
       const investigationIndicated = screenStatus === "positive", acTargetBase = { tab: "investigation", scope: "panel", rowType: "autocontrol", cellId: "AC" };
-      panelPhases.forEach(p => CE.validateReactionGrade(acReactions[p], `Autocontrol [${p}]`, issues, { ...acTargetBase, phase: p }));
+      panelPhases.forEach(p => { CE.validateReactionGrade(acReactions[p], `Autocontrol [${p}]`, issues, { ...acTargetBase, phase: p }); });
       if (!CE.hasAnyRowEntry(acReactions)) { if (investigationIndicated || hasAnyPanelRaw) addIssue(issues, "WARNING", "Autocontrol", "Autocontrol reaction is not entered.", { ...acTargetBase, phase: panelPhases[0] }); }
       else CE.validateRowCompletenessAndCheckCells(acReactions, panelPhases, "Autocontrol", issues, acTargetBase);
       if (caseState.missingLotNotices?.panel) addIssue(issues, "ERROR", "Panel Lot Missing", caseState.missingLotNotices.panel, { tab: "investigation", id: "panelLotSelect" });
@@ -1344,7 +1344,7 @@
         }
       }
       const skippedDups = new Set();
-      antigens.forEach(ag => (states[ag]?.duplicateDonorsSkipped || []).forEach(lbl => skippedDups.add(lbl)));
+      antigens.forEach(ag => { (states[ag]?.duplicateDonorsSkipped || []).forEach(lbl => { skippedDups.add(lbl); }); });
       if (skippedDups.size > 0) addIssue(issues, "WARNING", "Exclusion Donor Deduplication", `Duplicate donor cell(s) (${[...skippedDups].join(", ")}) were not double-counted toward antibody exclusions.`, { tab: "investigation", id: "initialAntigramContainer" });
       contradictions.forEach(con => {
         const cid = String(con.cellLabel || "").split("-").pop();

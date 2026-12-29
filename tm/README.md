@@ -97,3 +97,16 @@ Whenever you **add, edit, or delete** `.csv` files inside `antigram_library/`:
    - **Intentionally deleted lots** stay deleted across refreshes (for the same library version) until you click **Reload Library Folder** (in the Antigram Library tab) or **Clear Cache** (in Settings).
 
 See [`antigram_library/README.md`](antigram_library/README.md) for the exact CSV schema, naming/lot conventions, and biological design criteria.
+
+---
+
+## Development & Static Analysis
+
+Running the workbench in a browser still requires zero build tools. For development, install the pinned devDependency (`@biomejs/biome`) once, which also configures `.githooks/pre-commit`:
+
+```bash
+npm install      # installs @biomejs/biome and sets core.hooksPath=.githooks
+npm run lint     # runs Biome lint + scripts/lint-project.mjs (TM contract & Python AST check)
+npm test         # runs node --test tests/*.test.mjs
+npm run check    # runs npm run lint && npm test
+```

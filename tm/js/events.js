@@ -272,7 +272,7 @@
     toggleCat: (el) => { toggleSet(Store.settingsUi.expandedCategories, el.dataset.id); UI.render(); },
     toggleAg: (el) => { toggleSet(Store.settingsUi.expandedAntigens, el.dataset.ag); UI.render(); },
     resetAg: (el) => { delete Store.settingsUi.draft.antigenOverrides[el.dataset.ag]; syncDirty(); UI.render(); },
-    expandAllSys: () => { Config.SYSTEM_GROUPS.forEach(s => Store.settingsUi.expandedSystems.add(s.name)); UI.render(); },
+    expandAllSys: () => { Config.SYSTEM_GROUPS.forEach(s => { Store.settingsUi.expandedSystems.add(s.name); }); UI.render(); },
     collapseAllSys: () => { Store.settingsUi.expandedSystems.clear(); UI.render(); },
     rb: (el) => {
       const { rb: action, scope: st, key: sk, pw, cl } = el.dataset, rule = UI.getOrMaterializeDraftRule(st, sk); if (!rule) return;
@@ -471,12 +471,12 @@
 
   /* GLOBAL DELEGATED LISTENERS */
   function bindGlobalEvents() {
-    $$(".nav-tab").forEach(btn => btn.addEventListener("click", () => UI.switchTab(btn.dataset.tab)));
+    $$(".nav-tab").forEach(btn => { btn.addEventListener("click", () => UI.switchTab(btn.dataset.tab)); });
 
     const cancelConfirm = () => { const cb = Store.ui.confirmCancelCallback; Store.ui.confirmCallback = null; Store.ui.confirmCancelCallback = null; cb?.(); };
     const closeModal = id => { UI.closeModal(id); if (id === "confirmModal") cancelConfirm(); };
-    $$("[data-close-modal]").forEach(btn => btn.addEventListener("click", () => closeModal(btn.dataset.closeModal)));
-    $$(".modal-backdrop").forEach(bd => bd.addEventListener("click", e => { if (e.target === bd) closeModal(bd.id); }));
+    $$("[data-close-modal]").forEach(btn => { btn.addEventListener("click", () => closeModal(btn.dataset.closeModal)); });
+    $$(".modal-backdrop").forEach(bd => { bd.addEventListener("click", e => { if (e.target === bd) closeModal(bd.id); }); });
     $("btnConfirmProceed").addEventListener("click", () => { UI.closeModal("confirmModal"); const cb = Store.ui.confirmCallback; Store.ui.confirmCallback = null; Store.ui.confirmCancelCallback = null; cb?.(); });
 
     $("btnConfirmAddSelected").addEventListener("click", () => {

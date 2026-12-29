@@ -190,9 +190,9 @@
           if (!t.rowType && !t.cellId && ph) put(rxnMap, `${t.scope}|||${ph}`, iss);
         });
       }
-      if (Array.isArray(t.extraTargets)) t.extraTargets.forEach(et => idx(et, iss));
+      if (Array.isArray(t.extraTargets)) t.extraTargets.forEach(et => { idx(et, iss); });
     };
-    (issues || []).forEach(iss => idx(iss.target, iss));
+    (issues || []).forEach(iss => { idx(iss.target, iss); });
     return { rxnMap, focusMap };
   };
   const getRxnIssue = (errMaps, scope, rowType, cellId, phase) =>
@@ -270,7 +270,7 @@
         || (p.specimenType && p.specimenType !== "adult") || aboRes?.finalAboRh || aboRes?.hasAnyEntry);
     },
     buildSystemHeaderCells(antigens) {
-      const agToSys = {}; Config.SYSTEM_GROUPS.forEach(g => g.antigens.forEach(a => { agToSys[a] = g.name; }));
+      const agToSys = {}; Config.SYSTEM_GROUPS.forEach(g => { g.antigens.forEach(a => { agToSys[a] = g.name; }); });
       const runs = [];
       antigens.forEach(ag => {
         const sys = agToSys[ag] || "OTHER";
@@ -1414,7 +1414,7 @@
       if (st === "category") {
         const cat = Config.RULE_CATEGORIES.find(c => c.id === sk); if (!cat) return;
         if (cat.isGlobalCategory) Store.settingsUi.draft.globalDosageRule = CE.normalizeRuleSpec(rawRule, null);
-        else cat.antigens.forEach(ag => UI.setDraftAntigenOverride(ag, rawRule));
+        else cat.antigens.forEach(ag => { UI.setDraftAntigenOverride(ag, rawRule); });
       } else if (st === "antigen") UI.setDraftAntigenOverride(sk, rawRule);
       Store.settingsUi.dirty = !Storage.areSettingsEqual(Store.settings, Store.settingsUi.draft);
     },
@@ -1683,7 +1683,7 @@
       const ids = new Set();
       (Store.caseState.selectedCells || []).forEach(sc => {
         if (((sc.lotId && sc.lotId === lot.id) || (sc.lotNumber && sc.lotNumber === lot.lotNumber)) && sc.method === scMethod) {
-          (sc.cells || []).forEach(c => ids.add(String(c.cellId)));
+          (sc.cells || []).forEach(c => { ids.add(String(c.cellId)); });
         }
       });
       return ids;
@@ -1811,7 +1811,8 @@
     openNewLotEditor(prefill = null) {
       UI.guardUnsavedEditor(() => {
         Store.settingsUi.expandedSections.add("library"); clearEditorUiState(); Store.libraryUi.editorErrors = [];
-        Store.libraryUi.editorDraft = prefill ? (Store.libraryUi.editorDirty = true, Utils.deepClone(prefill)) : {
+        if (prefill) Store.libraryUi.editorDirty = true;
+        Store.libraryUi.editorDraft = prefill ? Utils.deepClone(prefill) : {
           id: Utils.generateId("lot"), name: "", type: "Panel", concentration: "0.8%", lotNumber: "", expDate: "", antigens: [...Config.STANDARD_ANTIGENS],
           cells: Array.from({ length: Utils.getDefaultRowCount("Panel", "0.8%") }, (_, i) => ({ cellId: String(i + 1), rh: "", donor: "", antigens: Object.fromEntries(Config.STANDARD_ANTIGENS.map(ag => [ag, "0"])) })),
         };
@@ -1876,8 +1877,8 @@
     switchTab(tabName) {
       const prev = Store.ui.activeTab || "type-screen"; if (prev !== tabName) Store.ui.tabScrollY[prev] = window.scrollY;
       Store.ui.activeTab = tabName;
-      $$(".nav-tab").forEach(t => t.classList.toggle("active", t.dataset.tab === tabName));
-      $$(".tab-view").forEach(v => v.classList.toggle("active", v.id === `tab-${tabName}`));
+      $$(".nav-tab").forEach(t => { t.classList.toggle("active", t.dataset.tab === tabName); });
+      $$(".tab-view").forEach(v => { v.classList.toggle("active", v.id === `tab-${tabName}`); });
       document.documentElement.classList.toggle("has-persistent-summary-bar", tabName !== "type-screen" && tabName !== "settings");
       if (tabName === "settings" && !Store.settingsUi.dirty) Store.settingsUi.draft = Utils.deepClone(Store.settings);
       UI.render({ syncActive: true });
