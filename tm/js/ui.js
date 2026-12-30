@@ -172,6 +172,10 @@
         <button type="button" class="grade-pill" data-act="quickGrade" data-grade="">Clear</button>
       </div>
     </div>`;
+  const antigramColgroupHtml = (agCount, rxnCount = 0) => html`<colgroup>
+    <col class="col-w-cell" /><col class="col-w-rh" /><col class="col-w-donor" />
+    ${Array.from({ length: agCount }, () => raw('<col class="col-w-ag" />'))}${rxnCount ? Array.from({ length: rxnCount }, () => raw('<col class="col-w-rxn" />')) : ""}
+  </colgroup>`;
 
   const isFocusedRxn = (scope, rowType, cellId, phase) => {
     const a = document.activeElement;
@@ -276,7 +280,7 @@
         const sys = agToSys[ag] || "OTHER";
         if (runs.length && runs[runs.length - 1].sys === sys) runs[runs.length - 1].count++; else runs.push({ sys, count: 1 });
       });
-      return runs.map(r => html`<th colspan="${r.count}">${r.sys}</th>`);
+      return runs.map(r => html`<th colspan="${r.count}"${r.count === 1 && r.sys.length > 3 ? raw(' class="sys-head-narrow"') : ""}>${r.sys}</th>`);
     },
 
     /* STICKY SUMMARY BAR */
@@ -506,6 +510,7 @@
     },
     buildAntigramTableHtml({ metaHeading, rxnHeading = null, antigens, cells, phases = [], scope = null, markings = {}, topMarks = null, antigenHeaderClasses = null, autocontrolRow = null, bottomReqs = null, readOnly = false, errMaps = null }) {
       const hasRxns = phases.length > 0 && (scope !== null || readOnly), single = phases.length === 1;
+      const rxnCount = hasRxns ? phases.length : 0;
       const rCls = (i) => single ? "col-rxn" : `col-rxn-multi ${i === 0 ? "col-rxn-first" : ""}`;
       const rowCls = (rxns) => CE.isRowInvalid(rxns) ? "row-invalid-cc" : CE.isCellValidPositive(rxns) ? "row-positive" : "";
       const rxnTd = (rowType, cellId, rxns, p, i) => {
@@ -520,11 +525,8 @@
         const info = bottomReqs(ag), s = isPlainObj(info) ? info.short : info, f = isPlainObj(info) ? info.full : "";
         return html`<td${f && f !== s ? html` title="Still needed: ${f}"` : ""}>${s || ""}</td>`;
       };
-      return html`<table class="antigram">
-        <colgroup>
-          <col class="col-w-cell" /><col class="col-w-rh" /><col class="col-w-donor" />
-          ${antigens.map(() => raw('<col class="col-w-ag" />'))}${hasRxns ? phases.map(() => raw('<col class="col-w-rxn" />')) : ""}
-        </colgroup>
+      return html`<table class="antigram${single && hasRxns ? " antigram-single-rxn" : ""}" style="--ag-count: ${antigens.length}; --rxn-count: ${rxnCount};">
+        ${antigramColgroupHtml(antigens.length, rxnCount)}
         <thead>
           <tr class="row-systems">
             <th colspan="3" class="meta-head">${metaHeading}</th>${UI.buildSystemHeaderCells(antigens)}
@@ -1081,14 +1083,16 @@
             role: "panel", method: pm, conc: pConc, lotId: Store.caseState.panelLotId,
             lot: res.panelLot, hasReactions: Actions.hasPanelReactions(), clearAct: "clearPanel", clearLabel: "Clear Panel Reactions",
           })}
-          <div class="antigram-scroll" data-k="scroll:panel" id="initialAntigramContainer">${!res.panelLot
-            ? html`<div class="empty-state">${Store.caseState.missingLotNotices?.panel || html`No <strong>${pConc} Panel</strong> lot selected for ${pm}.`}</div>`
-            : UI.buildAntigramTableHtml({
-              metaHeading: "Panel Cell Profile", rxnHeading: "Test Results", antigens: res.antigens, cells: res.initialCells,
-              phases: res.panelPhases, scope: "panel", markings: res.initialMarkings, topMarks: panelTopMarks,
-              antigenHeaderClasses: ag => { const s = res.hasAnyTested ? CE.getTopExclusionSymbol(res.initialStates[ag]) : ""; return s === "O" ? "ag-circled" : s === "X" ? "ag-excluded" : ""; },
-              autocontrolRow: { reactions: res.acReactions }, bottomReqs: ag => res.hasAnyTested ? CE.getRemainingExclusionInfo(res.initialStates[ag]) : { short: "", full: "" }, errMaps,
-            })}</div>
+          <div class="card-body">
+            <div class="antigram-scroll${res.panelLot ? " antigram-scroll-framed" : ""}" data-k="scroll:panel" id="initialAntigramContainer">${!res.panelLot
+              ? html`<div class="empty-state">${Store.caseState.missingLotNotices?.panel || html`No <strong>${pConc} Panel</strong> lot selected for ${pm}.`}</div>`
+              : UI.buildAntigramTableHtml({
+                metaHeading: "Panel Cell Profile", rxnHeading: "Test Results", antigens: res.antigens, cells: res.initialCells,
+                phases: res.panelPhases, scope: "panel", markings: res.initialMarkings, topMarks: panelTopMarks,
+                antigenHeaderClasses: ag => { const s = res.hasAnyTested ? CE.getTopExclusionSymbol(res.initialStates[ag]) : ""; return s === "O" ? "ag-circled" : s === "X" ? "ag-excluded" : ""; },
+                autocontrolRow: { reactions: res.acReactions }, bottomReqs: ag => res.hasAnyTested ? CE.getRemainingExclusionInfo(res.initialStates[ag]) : { short: "", full: "" }, errMaps,
+              })}</div>
+          </div>
           ${quickGradeBar("quickGradePills", "Bench Entry")}`)}
 
         ${card(html`<span>Selected Cells</span>`,
@@ -1471,7 +1475,7 @@
           </div>
           <div class="muted-note"><strong>Keyboard Navigation:</strong> Use <kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> to move between cells &amp; antigens, <kbd>Enter</kbd> to move down${cyc ? raw(" (or <kbd>Space</kbd>/<kbd>Enter</kbd> to cycle antigen values)") : ""}.</div>
           ${errs.length ? html`<div class="ed-validation-box"><div class="validation-bar has-errors no-margin"><div class="validation-list">${errs.map(e => html`<div class="val-item ERROR"><strong>${e.location}:</strong> ${e.message}</div>`)}</div></div></div>` : ""}
-          <div class="antigram-scroll antigram-scroll-framed" data-k="scroll:ed:${isInline ? draft.id : "new"}"><table class="antigram editor-matrix">
+          <div class="antigram-scroll antigram-scroll-framed" data-k="scroll:ed:${isInline ? draft.id : "new"}"><table class="antigram editor-matrix" style="--ag-count: ${ags.length}; --rxn-count: 0;">${antigramColgroupHtml(ags.length, 0)}
             <thead>
               <tr class="row-systems"><th colspan="3" class="meta-head">Cell Info</th>${UI.buildSystemHeaderCells(ags)}</tr>
               <tr class="row-antigens"><th class="col-cell">Cell</th><th class="col-rh">Rh-hr</th><th class="col-donor">Donor #</th>${ags.map(ag => html`<th class="${Config.ENZYME_SHADED.has(ag) ? "enzyme-col" : ""}">${UI.formatAntigenHtml(ag)}</th>`)}</tr>
@@ -1734,7 +1738,7 @@
                 ${res.remainingCros.length ? html`<span><span class="sc-need-tag sc-need-cro">CRO</span> <strong>Remaining CROs:</strong> ${croCtx}</span>` : ""}
               </div><span class="muted-note">Click any row to toggle &bull; Outlined <strong>+</strong> = homozygous for CRO</span></div>`
                 : html`<div class="muted-note">Click any donor row to select or deselect cells &bull; Shaded columns = enzyme-sensitive</div>`}
-              <div class="antigram-scroll antigram-scroll-framed" data-k="scroll:sc-modal"><table class="antigram sc-picker-table">
+              <div class="antigram-scroll antigram-scroll-framed" data-k="scroll:sc-modal"><table class="antigram sc-picker-table" style="--ag-count: ${ags.length}; --rxn-count: 0;">${antigramColgroupHtml(ags.length, 0)}
                 <thead>
                   <tr class="row-systems"><th colspan="3" class="meta-head">Cell Info</th>${UI.buildSystemHeaderCells(ags)}</tr>
                   ${showCtx ? html`<tr class="row-top-marks"><th colspan="3" class="row-label-right">Needs:</th>${ags.map(needHead)}</tr>` : ""}
