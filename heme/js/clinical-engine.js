@@ -16,14 +16,48 @@
     hemoQcPct: 0.01,
   };
 
+  const SETTING_MAX = {
+    pbfEstimateTolPct: 100,
+    hemoQcPct: 100,
+  };
+
   const getSetting = (settings, key) => {
     const def = Config.buildDefaultSettings();
     const raw = isPlainObj(settings) ? settings[key] : undefined;
     if (key === "poikGradingStandard") return raw === "icsh" ? "icsh" : "bcit";
     const n = num(raw);
     const min = SETTING_MINS[key] ?? 0;
-    return n !== null && n >= min ? n : def[key];
+    const max = SETTING_MAX[key] ?? null;
+    return n !== null && n >= min && (max === null || n <= max) ? n : def[key];
   };
+
+  const parseStrictNum = (raw, location, label, target, issues, { min = 0, gtZero = false, max = null, ltMax = false, integer = false, integerSeverity = "WARNING", severity = "ERROR" } = {}) => {
+    const str = raw === null || raw === undefined ? "" : String(raw).trim();
+    if (str === "") return { value: null, invalid: false, present: false };
+    const v = num(raw);
+    if (v === null) {
+      addIssue(issues, severity, location, `Invalid ${label} "${str}". Enter a finite number.`, target);
+      return { value: null, invalid: true, present: true };
+    }
+    if (gtZero ? v <= 0 : v < min) {
+      addIssue(issues, severity, location, `${label} must be ${gtZero ? "> 0" : `≥ ${min}`}.`, target);
+      return { value: null, invalid: true, present: true };
+    }
+    if (max !== null && (ltMax ? v >= max : v > max)) {
+      addIssue(issues, severity, location, `${label} must be ${ltMax ? "<" : "≤"} ${max}.`, target);
+      return { value: null, invalid: true, present: true };
+    }
+    if (integer && !Number.isInteger(v)) {
+      addIssue(issues, integerSeverity, location, `${label} (${v}) should be a whole number.`, target);
+      return { value: v, invalid: integerSeverity === "ERROR", present: true };
+    }
+    return { value: v, invalid: false, present: true };
+  };
+
+  const ADULT_DIFF_RI_CODES = [
+    "SEGS_PCT", "BANDS_PCT", "LYMPHS_PCT", "MONOS_PCT", "EOS_PCT", "BASOS_PCT",
+    "SEGS_ABS", "BANDS_ABS", "LYMPHS_ABS", "MONOS_ABS", "EOS_ABS", "BASOS_ABS",
+  ];
 
   const INCOMPATIBLE_PREGNANT_PROFILES = new Set(["adult_male", "newborn", "elderly"]);
   const resolvePregnancy = (patient) => {
@@ -78,7 +112,23 @@
         if (profileKey === "newborn" && ownCodes.has("RET_PCT") && !ownCodes.has("RET_ABS")) {
           rowMap.delete("RET_ABS");
         }
+        if (profileKey === "newborn") {
+          ADULT_DIFF_RI_CODES.forEach((c) => {
+            if (!ownCodes.has(c)) rowMap.delete(c);
+          });
+        }
       }
+    }
+    if (profileKey === "pediatric") {
+      const pedCodes = new Set();
+      (tbl?.rows || []).forEach((r) => {
+        if (profile.keyPrefix && r.code.startsWith(profile.keyPrefix)) {
+          pedCodes.add(r.code.slice(profile.keyPrefix.length));
+        }
+      });
+      ADULT_DIFF_RI_CODES.forEach((c) => {
+        if (!pedCodes.has(c)) rowMap.delete(c);
+      });
     }
     if (isPregnant || profileKey === "pregnancy_3rd") {
       const fibPreg = pregTbl?.rows?.find((r) => r.code === "FIB_PREG");
@@ -639,8 +689,21 @@
     }
 
     const iron = posNum(cbc.serumIron, "Serum Iron", "cbcIron");
-    const tibc = posNum(cbc.tibc, "TIBC", "cbcTibc");
+    const tibc = posNum(cbc.tibc, "TIBC", "cbcTibc", { allowZero: false });
     const transferrinSat = iron !== null && tibc !== null && tibc > 0 ? roundTo((iron / tibc) * 100, 1) : null;
+    if (iron !== null && tibc !== null && tibc > 0 && iron > tibc) {
+      addIssue(issues, "WARNING", "Iron Panel", `Serum iron (${iron} µmol/L) exceeds TIBC (${tibc} µmol/L; TSAT ${transferrinSat}%). Verify sample hemolysis, units, or entry.`, "cbcIron");
+    }
+    const markers = {
+      ferritin: parseStrictNum(cbc.ferritin, "Input Range", "Ferritin", "cbcFerritin", issues).value,
+      b12: parseStrictNum(cbc.b12, "Input Range", "Vitamin B12", "cbcB12", issues).value,
+      folate: parseStrictNum(cbc.folate, "Input Range", "Folate", "cbcFolate", issues).value,
+      ldh: parseStrictNum(cbc.ldh, "Input Range", "LDH", "cbcLdh", issues).value,
+      haptoglobin: parseStrictNum(cbc.haptoglobin, "Input Range", "Haptoglobin", "cbcHapto", issues).value,
+      indirectBili: parseStrictNum(cbc.indirectBili, "Input Range", "Indirect Bilirubin", "cbcIndirectBili", issues).value,
+      creatinine: parseStrictNum(cbc.creatinine, "Input Range", "Creatinine", "cbcCreatinine", issues).value,
+      ast: parseStrictNum(cbc.ast, "Input Range", "AST", "cbcAst", issues).value,
+    };
     const mentzerIndex = mcv !== null && rbc !== null && rbc > 0 ? roundTo(mcv / rbc, 1) : null;
 
     return {
@@ -649,6 +712,7 @@
       isPregnant,
       values: { wbc, rbc, hb, hct, mcv, mch, mchc, rdw, pltRaw, activePlt, usingCitratePlt, mpv, reticPct, reticAbs: computedRetAbs, nrbcPer100, nrbcAbs },
       calculated: { mcv: calcMcv, mch: calcMch, mchc: calcMchc, transferrinSat, mentzerIndex, pltDeltaPct, hbDelta },
+      markers,
       nrbcCorrected,
       correctedWbc,
       effectiveWbcForDiff,
@@ -667,7 +731,6 @@
     const n = num(avgPerHpf);
     if (n === null || n <= 0) return "";
     if (standard === "icsh") {
-      // ICSH 2015: 1%/2% cutoffs apply strictly to schistocytes; others use 5–20% (2+) and >20% (3+)
       const pct = (n / 200) * 100;
       if (poikKey === "schistocyte") {
         if (pct < 1) return "1+ (Present)";
@@ -678,19 +741,22 @@
       if (pct <= 20) return "2+";
       return "3+";
     }
+    if (standard !== "bcit") return "";
     if (tier === "low") {
       if (n <= 6) return "1+";
       if (n <= 10) return "2+";
       return "3+";
     }
-    if (n < 10) return "Rare";
-    if (n <= 19) return "2+";
-    return "3+";
+    if (tier === "large") {
+      if (n < 10) return "Rare";
+      if (n <= 19) return "2+";
+      return "3+";
+    }
+    return "";
   };
 
   const evaluateMorphology = (caseState, cbcEval, _library, settings, manualEval = null) => {
     const morph = caseState?.morphology || {};
-    const cbc = caseState?.cbc || {};
     const issues = [];
     const criticals = [];
     const hrTriggers = [];
@@ -700,28 +766,40 @@
     const pltFactor = getSetting(settings, "pltFieldFactor");
     const poikStd = getSetting(settings, "poikGradingStandard");
 
-    const slideInfo = Config.SLIDE_QUALITIES[morph.slideQuality] || Config.SLIDE_QUALITIES.acceptable;
-    const stainInfo = Config.STAIN_QUALITIES[morph.stainQuality] || Config.STAIN_QUALITIES.acceptable;
-    if (morph.slideQuality && morph.slideQuality !== "acceptable") {
+    const slideKey = morph.slideQuality;
+    const stainKey = morph.stainQuality;
+    const validSlideKey = !slideKey || hasOwn(Config.SLIDE_QUALITIES, slideKey);
+    const validStainKey = !stainKey || hasOwn(Config.STAIN_QUALITIES, stainKey);
+    const slideInfo = validSlideKey ? (Config.SLIDE_QUALITIES[slideKey] || Config.SLIDE_QUALITIES.acceptable) : { label: `Unknown slide quality (${slideKey})`, causes: "", fix: "Select a valid wedge smear quality." };
+    const stainInfo = validStainKey ? (Config.STAIN_QUALITIES[stainKey] || Config.STAIN_QUALITIES.acceptable) : { label: `Unknown stain quality (${stainKey})`, causes: "", fix: "Select a valid stain quality." };
+    if (!validSlideKey) {
+      addIssue(issues, "ERROR", "Slide Quality", `Unknown slide quality key "${slideKey}".`, "morphSlideQuality");
+    } else if (slideKey && slideKey !== "acceptable") {
       addIssue(issues, "WARNING", "Slide Quality", `${slideInfo.label}: ${slideInfo.fix}`, "morphSlideQuality");
     }
-    if (morph.stainQuality && morph.stainQuality !== "acceptable") {
+    if (!validStainKey) {
+      addIssue(issues, "ERROR", "Stain Quality", `Unknown stain quality key "${stainKey}".`, "morphStainQuality");
+    } else if (stainKey && stainKey !== "acceptable") {
       addIssue(issues, "WARNING", "Stain Quality", `${stainInfo.label}: ${stainInfo.fix}`, "morphStainQuality");
     }
+    const filmUnacceptable = !validSlideKey || !validStainKey || (Boolean(slideKey) && slideKey !== "acceptable") || (Boolean(stainKey) && stainKey !== "acceptable");
 
-    // PBF WBC Estimate QC (compared to UNCORRECTED analyzer WBC per BCIT Review Q4 #10)
     let wbcEstimate = { est: null, analyzer: cbcEval.values.wbc, lo: null, hi: null, status: "empty" };
-    const wt = num(morph.wbcEstTotal);
-    const wf = num(morph.wbcEstFields);
-    if (wt !== null && wt < 0) {
-      addIssue(issues, "ERROR", "WBC Estimate QC", "WBC estimate count cannot be negative.", "morphWbcEstTotal");
-    } else if (wt !== null && wf !== null && wf > 0) {
-      const est = roundTo((wt / wf) * wbcFactor, 1);
+    const wtP = parseStrictNum(morph.wbcEstTotal, "WBC Estimate QC", "WBC estimate count", "morphWbcEstTotal", issues, { integer: true });
+    const wfP = parseStrictNum(morph.wbcEstFields, "WBC Estimate QC", "WBC estimate fields", "morphWbcEstFields", issues, { gtZero: true, integer: true });
+    if (!wtP.invalid && !wfP.invalid && wtP.value !== null && wfP.value !== null) {
+      const estRaw = (wtP.value / wfP.value) * wbcFactor;
+      const est = roundTo(estRaw, 1);
       const analyzer = cbcEval.values.wbc;
-      if (analyzer !== null && analyzer > 0) {
-        const lo = roundTo(analyzer * (1 - estTol / 100), 1);
-        const hi = roundTo(analyzer * (1 + estTol / 100), 1);
-        const ok = est >= lo - 0.05 && est <= hi + 0.05;
+      if (analyzer !== null && analyzer === 0 && estRaw > 0) {
+        wbcEstimate = { est, analyzer, lo: 0, hi: 0, status: "fail" };
+        addIssue(issues, "WARNING", "WBC Estimate QC", `PBF WBC estimate (${est}) conflicts with analyzer WBC (0 ×10⁹/L). Verify slide ID and recount.`, "morphWbcEstTotal");
+      } else if (analyzer !== null && analyzer > 0) {
+        const loRaw = analyzer * (1 - estTol / 100);
+        const hiRaw = analyzer * (1 + estTol / 100);
+        const lo = roundTo(loRaw, 1);
+        const hi = roundTo(hiRaw, 1);
+        const ok = estRaw >= loRaw - 1e-9 && estRaw <= hiRaw + 1e-9;
         wbcEstimate = { est, analyzer, lo, hi, status: ok ? "pass" : "fail" };
         if (!ok) {
           addIssue(issues, "WARNING", "WBC Estimate QC", `PBF WBC estimate (${est}) falls outside ±${estTol}% of uncorrected analyzer WBC (${analyzer}; range ${lo}–${hi} ×10⁹/L). Verify slide ID, check monolayer, recount 10 fields, or remake smear.`, "morphWbcEstTotal");
@@ -731,89 +809,126 @@
       }
     }
 
-    // PBF PLT Estimate QC
+    const wbcFlags = Array.isArray(morph.wbcFlags) ? morph.wbcFlags : [];
+    const edtaClumpsActive = Boolean(caseState?.specimen?.edtaClumpsSeen) || wbcFlags.includes("platelet_clumps");
     let pltEstimate = { est: null, analyzer: cbcEval.values.activePlt, lo: null, hi: null, status: "empty", avgPerHpf: null };
-    const ptTot = num(morph.pltEstTotal);
-    const pf = num(morph.pltEstFields);
-    if (ptTot !== null && ptTot < 0) {
-      addIssue(issues, "ERROR", "PLT Estimate QC", "PLT estimate count cannot be negative.", "morphPltEstTotal");
-    } else if (ptTot !== null && pf !== null && pf > 0) {
-      const avgPerHpf = roundTo(ptTot / pf, 1);
-      const est = roundTo(avgPerHpf * pltFactor, 0);
+    const ptP = parseStrictNum(morph.pltEstTotal, "PLT Estimate QC", "PLT estimate count", "morphPltEstTotal", issues, { integer: true });
+    const pfP = parseStrictNum(morph.pltEstFields, "PLT Estimate QC", "PLT estimate fields", "morphPltEstFields", issues, { gtZero: true, integer: true });
+    if (!ptP.invalid && !pfP.invalid && ptP.value !== null && pfP.value !== null) {
+      const avgRaw = ptP.value / pfP.value;
+      const avgPerHpf = roundTo(avgRaw, 1);
+      const estRaw = avgRaw * pltFactor;
+      const est = roundTo(estRaw, 0);
       const analyzer = cbcEval.values.activePlt;
-      if (analyzer !== null && analyzer > 0) {
-        const lo = roundTo(analyzer * (1 - estTol / 100), 0);
-        const hi = roundTo(analyzer * (1 + estTol / 100), 0);
-        const ok = est >= lo - 1 && est <= hi + 1;
+      if (edtaClumpsActive && !cbcEval.values.usingCitratePlt) {
+        pltEstimate = { est, analyzer, lo: null, hi: null, status: "invalid", avgPerHpf };
+        addIssue(issues, "WARNING", "PLT Estimate QC", `EDTA platelet clumps flagged — monolayer estimate (${est} ×10⁹/L; ${avgPerHpf}/HPF) cannot validate a clumped EDTA analyzer PLT. Recollect in 3.2% sodium citrate.`, "morphPltEstTotal");
+      } else if (analyzer !== null && analyzer === 0 && estRaw > 0) {
+        pltEstimate = { est, analyzer, lo: 0, hi: 0, status: "fail", avgPerHpf };
+        addIssue(issues, "WARNING", "PLT Estimate QC", `PBF PLT estimate (${est} ×10⁹/L; ${avgPerHpf}/HPF) conflicts with analyzer PLT (0). Inspect feathered edge or verify slide ID.`, "morphPltEstTotal");
+      } else if (analyzer !== null && analyzer > 0) {
+        const loRaw = analyzer * (1 - estTol / 100);
+        const hiRaw = analyzer * (1 + estTol / 100);
+        const lo = roundTo(loRaw, 0);
+        const hi = roundTo(hiRaw, 0);
+        const ok = estRaw >= loRaw - 1e-9 && estRaw <= hiRaw + 1e-9;
+        const sourceLabel = cbcEval.values.usingCitratePlt ? "citrate-corrected active PLT (note: adjust ×1.1 if estimating on a citrate smear)" : "active PLT";
         pltEstimate = { est, analyzer, lo, hi, status: ok ? "pass" : "fail", avgPerHpf };
         if (!ok) {
-          addIssue(issues, "WARNING", "PLT Estimate QC", `PBF PLT estimate (${est} ×10⁹/L; ${avgPerHpf}/HPF) falls outside ±${estTol}% of active PLT (${analyzer}; range ${lo}–${hi}). Inspect feathered edge for clumps/fibrin or verify slide ID.`, "morphPltEstTotal");
+          addIssue(issues, "WARNING", "PLT Estimate QC", `PBF PLT estimate (${est} ×10⁹/L; ${avgPerHpf}/HPF) falls outside ±${estTol}% of ${sourceLabel} (${analyzer}; range ${lo}–${hi}). Inspect feathered edge for clumps/fibrin or verify slide ID.`, "morphPltEstTotal");
         }
       } else {
         pltEstimate = { est, analyzer: null, lo: null, hi: null, status: "computed", avgPerHpf };
       }
     }
 
-    // WBC differential
-    const rawTarget = num(morph.diffTarget);
-    const diffTarget = rawTarget !== null && rawTarget > 0 ? rawTarget : 100;
+    const rawTargetStr = morph.diffTarget === null || morph.diffTarget === undefined ? "100" : String(morph.diffTarget).trim();
+    const diffTargetValid = rawTargetStr === "" || rawTargetStr === "100" || rawTargetStr === "200";
+    if (!diffTargetValid) {
+      addIssue(issues, "ERROR", "WBC Differential", `Invalid differential target "${rawTargetStr}". Use 100 or 200 cells.`, "morphDiffTarget");
+    }
+    const diffTarget = rawTargetStr === "200" ? 200 : 100;
+    const isPedsOrNewborn = caseState?.patient?.populationProfile === "newborn" || caseState?.patient?.populationProfile === "pediatric";
     const rawDiff = isPlainObj(morph.diffCounts) ? morph.diffCounts : {};
     let diffTotal = 0;
     let hasAnyDiff = false;
-    let hasNegativeDiff = false;
+    let hasInvalidDiff = false;
     const diffRows = Config.WBC_DIFF_CELLS.map((cell) => {
-      const parsed = num(rawDiff[cell.key]);
-      if (parsed !== null && parsed < 0) {
-        hasNegativeDiff = true;
-        addIssue(issues, "ERROR", "WBC Differential", `${cell.label} count cannot be negative (${parsed}).`, `diff${cell.key[0].toUpperCase()}${cell.key.slice(1)}`);
+      const targetId = `diff${cell.key[0].toUpperCase()}${cell.key.slice(1)}`;
+      const parsed = parseStrictNum(rawDiff[cell.key], "WBC Differential", `${cell.label} count`, targetId, issues, { min: 0, integer: true, integerSeverity: "ERROR" });
+      if (parsed.present) hasAnyDiff = true;
+      if (parsed.invalid) {
+        hasInvalidDiff = true;
         return { ...cell, count: 0 };
       }
-      const count = parsed ?? 0;
-      if (parsed !== null) hasAnyDiff = true;
+      const count = parsed.value ?? 0;
       diffTotal += count;
       return { ...cell, count };
     });
     const effWbc = cbcEval.effectiveWbcForDiff;
-    const diffWithAbs = diffRows.map((row) => {
-      const pct = diffTotal > 0 ? roundTo((row.count / diffTotal) * 100, 1) : 0;
-      const abs = effWbc !== null && diffTotal > 0 ? roundTo((row.count / diffTotal) * effWbc, 2) : null;
-      const pctRow = row.riPctCode ? cbcEval.rowMap.get(row.riPctCode) : null;
-      const absRow = row.riAbsCode ? cbcEval.rowMap.get(row.riAbsCode) : null;
-      const riPct = pctRow && (pctRow.refLow !== null || pctRow.refHigh !== null) ? [pctRow.refLow ?? 0, pctRow.refHigh ?? ""] : row.riPct;
-      const riAbs = absRow && (absRow.refLow !== null || absRow.refHigh !== null) ? [absRow.refLow ?? 0, absRow.refHigh ?? ""] : row.riAbs;
-      const absFlag = !hasNegativeDiff && abs !== null && absRow ? flagValue(abs, absRow) : "";
-      return { ...row, pct, abs, riPct, riAbs, absFlag };
-    });
-    const diffComplete = hasAnyDiff && !hasNegativeDiff && diffTotal === diffTarget;
+    const diffComplete = hasAnyDiff && !hasInvalidDiff && diffTotal === diffTarget;
 
-    if (hasAnyDiff && !hasNegativeDiff && diffTotal !== diffTarget) {
-      addIssue(issues, "WARNING", "WBC Differential", `Differential sums to ${diffTotal} cells (target: ${diffTarget}). Percentages and absolute counts use current total.`, "diffSegs");
+    if (hasAnyDiff && !hasInvalidDiff && diffTotal !== diffTarget) {
+      const msg = diffTotal === 0
+        ? `Differential sums to 0 cells (target: ${diffTarget}). Enter counted cells to calculate percentages and absolute counts.`
+        : `Differential sums to ${diffTotal} cells (target: ${diffTarget}). Percentages and absolute counts use current total.`;
+      addIssue(issues, "WARNING", "WBC Differential", msg, "diffSegs");
     }
 
-    const getCell = (k) => diffWithAbs.find((c) => c.key === k) || { count: 0, pct: 0, abs: null };
-    const anc = effWbc !== null && !hasNegativeDiff && (diffComplete || (diffTotal > 0 && diffTotal >= diffTarget))
-      ? roundTo(((getCell("segs").count + getCell("bands").count) / diffTotal) * effWbc, 2)
+    const rawSegs = diffRows.find((c) => c.key === "segs")?.count ?? 0;
+    const rawBands = diffRows.find((c) => c.key === "bands")?.count ?? 0;
+    const anc = effWbc !== null && !hasInvalidDiff && diffTotal >= diffTarget
+      ? roundTo(((rawSegs + rawBands) / diffTotal) * effWbc, 2)
       : null;
+
+    const diffWithAbs = diffRows.map((row) => {
+      const pct = !hasInvalidDiff && diffTotal > 0 ? roundTo((row.count / diffTotal) * 100, 1) : 0;
+      const abs = !hasInvalidDiff && effWbc !== null && diffTotal > 0 ? roundTo((row.count / diffTotal) * effWbc, 2) : null;
+      const pctRow = row.riPctCode ? cbcEval.rowMap.get(row.riPctCode) : null;
+      const absRow = row.riAbsCode ? cbcEval.rowMap.get(row.riAbsCode) : null;
+      const riPct = pctRow && (pctRow.refLow !== null || pctRow.refHigh !== null) ? [pctRow.refLow ?? 0, pctRow.refHigh ?? ""] : (isPedsOrNewborn ? null : row.riPct);
+      const riAbs = absRow && (absRow.refLow !== null || absRow.refHigh !== null) ? [absRow.refLow ?? 0, absRow.refHigh ?? ""] : (isPedsOrNewborn ? null : row.riAbs);
+      let absFlag = !hasInvalidDiff && abs !== null && absRow ? flagValue(abs, absRow) : "";
+      if (row.key === "segs" && absFlag === "CRIT-L" && anc !== null && anc >= (absRow?.critLow ?? 0.5)) {
+        absFlag = "L";
+      }
+      return { ...row, pct, abs, riPct, riAbs, absFlag };
+    });
 
     if (anc !== null && anc < 0.5) {
       const msg = `Critical severe neutropenia (ANC ${anc} ×10⁹/L < 0.5). High infection risk — immediate clinical alert.`;
       criticals.push(msg);
       addIssue(issues, "ERROR", "Critical ANC", msg, "diffSegs");
+    } else if (anc !== null && anc < 1.5) {
+      const tier = anc < 1.0 ? "Moderate neutropenia (<1.0)" : "Mild neutropenia (1.0–1.49)";
+      addIssue(issues, "WARNING", "Neutropenia", `${tier}: ANC ${anc} ×10⁹/L.`, "diffSegs");
     }
 
-    const wbcFlags = Array.isArray(morph.wbcFlags) ? morph.wbcFlags : [];
+    const getCell = (k) => diffWithAbs.find((c) => c.key === k) || { count: 0, pct: 0, abs: null };
     const blastsCount = getCell("blasts").count;
     const promyelosCount = getCell("promyelos").count;
     const blastsPct = getCell("blasts").pct;
     const promyelosPct = getCell("promyelos").pct;
-    const aplConcern = !hasNegativeDiff && (promyelosCount > 0 && (promyelosPct >= 20 || wbcFlags.includes("auer_rods"))) && (diffTotal >= diffTarget || promyelosCount >= 20);
+    const blastEqCount = blastsCount + promyelosCount;
+    const blastEqPct = diffTotal > 0 ? roundTo((blastEqCount / diffTotal) * 100, 1) : 0;
+    const blastThreshCount = Math.ceil(diffTarget * 0.2);
+    const aplConcern = !hasInvalidDiff && promyelosCount > 0 && (wbcFlags.includes("auer_rods") || (diffTotal >= diffTarget ? promyelosPct >= 20 : promyelosCount >= blastThreshCount));
+    const acuteLeukemiaBlasts = !hasInvalidDiff && (diffTotal >= diffTarget ? blastsPct >= 20 : blastsCount >= blastThreshCount);
+    const acuteLeukemiaBlastEq = !hasInvalidDiff && !aplConcern && !acuteLeukemiaBlasts && blastsCount > 0 && promyelosCount > 0 && (diffTotal >= diffTarget ? blastEqPct >= 20 : blastEqCount >= blastThreshCount);
 
-    if (!hasNegativeDiff && ((diffTotal >= diffTarget && blastsPct >= 20) || blastsCount >= Math.ceil(diffTarget * 0.2))) {
-      const msg = `Blasts ${blastsPct}% (≥20%): acute leukemia threshold. Immediate Hematopathologist Referral (HR) and flow cytometry workup.`;
+    if (acuteLeukemiaBlasts) {
+      const pctNote = diffTotal >= diffTarget ? `${blastsPct}% (≥20%)` : `${blastsCount}/${diffTarget} target (≥20% of target)`;
+      const msg = `Blasts ${pctNote}: acute leukemia threshold. Immediate Hematopathologist Referral (HR) and flow cytometry workup.`;
       criticals.push(msg);
       hrTriggers.push(`Blasts ${blastsPct}%`);
       addIssue(issues, "ERROR", "Blasts ≥20%", msg, "diffBlasts");
-    } else if (!hasNegativeDiff && blastsCount > 0) {
+    } else if (acuteLeukemiaBlastEq) {
+      const pctNote = diffTotal >= diffTarget ? `${blastEqPct}%` : `${blastEqCount}/${diffTarget} target`;
+      const msg = `Blast-equivalents (blasts ${blastsCount} + promyelocytes ${promyelosCount} = ${pctNote}): acute leukemia threshold. Immediate Hematopathologist Referral (HR) and rule out APL.`;
+      criticals.push(msg);
+      hrTriggers.push(`Blast-equivalents ${blastEqPct}%`);
+      addIssue(issues, "ERROR", "Blasts + Promyelocytes ≥20%", msg, "diffBlasts");
+    } else if (!hasInvalidDiff && blastsCount > 0) {
       hrTriggers.push(`Circulating blasts (${blastsCount} cell${blastsCount === 1 ? "" : "s"}, ${blastsPct}%)`);
       addIssue(issues, "ERROR", "Circulating Blasts", `Circulating blasts detected (${blastsCount} counted). Immediate Hematopathologist Referral (HR) required.`, "diffBlasts");
     }
@@ -823,6 +938,15 @@
       criticals.push(msg);
       hrTriggers.push(`Promyelocytes ${promyelosPct}% (Rule out APL)`);
       addIssue(issues, "ERROR", "Rule Out APL", msg, "diffPromyelos");
+    } else if (!hasInvalidDiff && !acuteLeukemiaBlastEq && promyelosCount > 0) {
+      hrTriggers.push(`Circulating promyelocytes (${promyelosCount} cell${promyelosCount === 1 ? "" : "s"}, ${promyelosPct}%)`);
+      addIssue(issues, "WARNING", "Circulating Promyelocytes", `Circulating promyelocytes detected (${promyelosCount} counted, ${promyelosPct}%). Hematopathologist Referral (HR) recommended to exclude early APL or left shift.`, "diffPromyelos");
+    }
+
+    const validWbcFlagKeys = new Set(Config.WBC_MORPH_FLAGS.map((f) => f.key));
+    const unknownWbcFlags = wbcFlags.filter((k) => !validWbcFlagKeys.has(k));
+    if (unknownWbcFlags.length > 0) {
+      addIssue(issues, "WARNING", "Morphology Flags", `Unrecognized WBC morphology flag(s): ${unknownWbcFlags.join(", ")}.`, "morphWbcFlags");
     }
 
     if (wbcFlags.includes("hairy_cells")) {
@@ -830,11 +954,10 @@
       addIssue(issues, "WARNING", "Hairy / Villous Lymphocytes", "Hairy/villous lymphocytes noted — recommend peripheral blood flow cytometry and BRAF V600E testing.", "morphWbcFlags");
     }
 
-    if (!hasNegativeDiff && diffTotal >= diffTarget && getCell("bands").pct > 10) {
+    if (!hasInvalidDiff && diffTotal >= diffTarget && getCell("bands").pct > 10) {
       addIssue(issues, "INFO", "Left Shift", `Elevated band neutrophils (${getCell("bands").pct}%) — left shift.`, "diffBands");
     }
-    const isPedsOrNewborn = caseState?.patient?.populationProfile === "newborn" || caseState?.patient?.populationProfile === "pediatric";
-    if (!hasNegativeDiff && !isPedsOrNewborn && diffTotal >= diffTarget && getCell("lymphs").abs !== null && getCell("lymphs").abs > 5.0) {
+    if (!hasInvalidDiff && !isPedsOrNewborn && diffTotal >= diffTarget && getCell("lymphs").abs !== null && getCell("lymphs").abs > 5.0) {
       hrTriggers.push(`Absolute lymphocytosis (${getCell("lymphs").abs} ×10⁹/L)`);
       addIssue(issues, "WARNING", "Lymphocytosis", `Absolute lymphocytosis (${getCell("lymphs").abs} ×10⁹/L > 5.0). Evaluate for reactive vs CLL (smudge cells, flow cytometry).`, "diffLymphs");
     }
@@ -842,72 +965,110 @@
       addIssue(issues, "WARNING", "EDTA Pseudothrombocytopenia", "Platelet clumps/satellitism noted on PBF: recollect in 3.2% sodium citrate and multiply analyzer PLT × 1.1.", "spCitrateRecollectPlt");
     }
 
-    // Poikilocytes
     const poikRaw = isPlainObj(morph.poikilocytes) ? morph.poikilocytes : {};
     const poikGrades = {};
     let hasSchistocytes = false;
     Config.POIKILOCYTES.forEach((p) => {
-      const v = num(poikRaw[p.key]);
-      if (v !== null && v < 0) {
-        addIssue(issues, "ERROR", "Poikilocytes", `${p.label} count cannot be negative.`, `poik_${p.key}`);
+      const parsed = parseStrictNum(poikRaw[p.key], "Poikilocytes", `${p.label} count`, `poik_${p.key}`, issues, { min: 0 });
+      if (parsed.invalid) {
         poikGrades[p.key] = { avg: null, grade: "" };
         return;
       }
+      const v = parsed.value;
       const grade = v !== null && v > 0 ? gradePoikilocyte(v, p.tier, poikStd, p.key) : "";
       poikGrades[p.key] = { avg: v, grade };
       if (p.key === "schistocyte" && v !== null && v > 0) {
-        hasSchistocytes = true;
-        const msg = `CRITICAL: Schistocytes present (${v}/HPF, ${grade}). Suspect MAHA (DIC, TTP, HUS, HELLP) — check PLT, coagulation panel, LDH, and haptoglobin immediately!`;
-        criticals.push(msg);
-        hrTriggers.push(`Schistocytes (${grade})`);
-        addIssue(issues, "ERROR", "Schistocytes", msg, `poik_${p.key}`);
+        const icshPct = (v / 200) * 100;
+        if (poikStd === "icsh" && icshPct < 1) {
+          hrTriggers.push(`Schistocytes <1% (${grade})`);
+          addIssue(issues, "WARNING", "Schistocytes", `Occasional schistocytes (${v}/HPF ≈ ${roundTo(icshPct, 2)}%, below ICSH 1% threshold). Correlate with PLT, hemolysis labs, and repeat smear.`, `poik_${p.key}`);
+        } else {
+          hasSchistocytes = true;
+          const msg = `CRITICAL: Schistocytes present (${v}/HPF, ${grade}). Suspect MAHA (DIC, TTP, HUS, HELLP) — check PLT, coagulation panel, LDH, and haptoglobin immediately!`;
+          criticals.push(msg);
+          hrTriggers.push(`Schistocytes (${grade})`);
+          addIssue(issues, "ERROR", "Schistocytes", msg, `poik_${p.key}`);
+        }
       } else if (p.key === "sickle" && v !== null && v > 0) {
         hrTriggers.push(`Sickle cells (${grade})`);
         addIssue(issues, "WARNING", "Sickle Cells", `Sickle cells (${v}/HPF, ${grade}) significant even in low numbers. Confirm Hb S / electrophoresis history.`, `poik_${p.key}`);
       }
     });
+    if (stainKey === "water_drying" && ((poikGrades.echinocyte?.avg ?? 0) > 0 || (poikGrades.stomatocyte?.avg ?? 0) > 0)) {
+      addIssue(issues, "WARNING", "Drying Artefact", "Echinocytes/stomatocytes reported on a slide with water/drying artefact — verify on a freshly prepared air-dried smear before reporting.", "morphStainQuality");
+    }
 
     if (morph.rouleaux) {
       hrTriggers.push("Rouleaux (HR required)");
-      addIssue(issues, "WARNING", "Rouleaux", "Rouleaux reported: Abnormal, consistent with indices/high protein — Hematopathologist Referral (HR) required per BCIT SOP.", "morphRouleaux");
+      const salineNote = morph.agglutination ? " Perform saline replacement to distinguish rouleaux from true cold agglutination." : "";
+      addIssue(issues, "WARNING", "Rouleaux", `Rouleaux reported: Abnormal, consistent with indices/high protein — Hematopathologist Referral (HR) required per BCIT SOP.${salineNote}`, "morphRouleaux");
     }
+    const { hb, mcv, mchc, rdw, activePlt, reticAbs } = cbcEval.values;
     if (morph.agglutination) {
       if (morph.prewarmResolved) {
-        addIssue(issues, "INFO", "Cold Agglutinin", "RBC agglutination resolved with 37 °C pre-warming — report warmed CBC results.", "morphAgglutination");
+        if (mchc !== null && mchc > 380) {
+          hrTriggers.push("Persistent high MCHC despite pre-warming");
+          addIssue(issues, "ERROR", "Cold Agglutinin", `Pre-warm resolved flag is checked, but MCHC remains ${mchc} g/L (>380 g/L). Do NOT report warmed CBC until interference is resolved or saline replacement is performed.`, "cbcMchc");
+        } else {
+          addIssue(issues, "INFO", "Cold Agglutinin", "RBC agglutination resolved with 37 °C pre-warming — report warmed CBC results.", "morphAgglutination");
+        }
       } else {
         hrTriggers.push("RBC agglutination");
         addIssue(issues, "WARNING", "RBC Agglutination", "RBC agglutination observed (suspect Cold Agglutinin Disease): pre-warm EDTA sample to 37 °C for 15–30 min and rerun CBC.", "morphAgglutination");
       }
+    } else if (morph.prewarmResolved) {
+      addIssue(issues, "INFO", "Cold Agglutinin", "37 °C pre-warm resolved flag is checked without RBC agglutination selected — verify smear finding.", "morphPrewarm");
     }
 
     const inclusions = Array.isArray(morph.inclusions) ? morph.inclusions : [];
+    const validInclusionKeys = new Set(Config.RBC_INCLUSIONS.map((i) => i.key));
+    const unknownInclusions = inclusions.filter((k) => !validInclusionKeys.has(k));
+    if (unknownInclusions.length > 0) {
+      addIssue(issues, "WARNING", "Morphology Flags", `Unrecognized RBC inclusion flag(s): ${unknownInclusions.join(", ")}.`, "morphWbcFlags");
+    }
     if (wbcFlags.includes("auer_rods")) {
       hrTriggers.push("Auer rods (AML/APL emergency)");
       criticals.push("Auer rods identified: myeloid acute leukemia (rule out APL/t(15;17) immediately due to DIC bleeding risk).");
       addIssue(issues, "ERROR", "Auer Rods", "Auer rods confirm myeloid lineage (AML). Immediately evaluate for Acute Promyelocytic Leukemia (APL) & DIC.", "morphWbcFlags");
     }
 
-    // Parasitemia
     let parasitemiaPct = null;
+    const speciesStr = String(morph.parasiteSpecies || "").trim();
+    const isBabesia = /babesia/i.test(speciesStr);
+    if (!morph.parasitesSeen && speciesStr !== "") {
+      addIssue(issues, "WARNING", "Parasites", `Suspected parasite species "${speciesStr}" entered, but Intraerythrocytic Parasites checkbox is unchecked.`, "morphParasites");
+    }
     if (morph.parasitesSeen) {
-      const inf = num(morph.parasiteInfectedRbcs);
-      const tot = num(morph.parasiteTotalRbcs);
-      if (inf !== null && inf < 0) {
-        addIssue(issues, "ERROR", "Parasitemia", "Infected RBC count cannot be negative.", "morphParasiteInf");
-      } else if (inf !== null && tot !== null && tot > 0 && inf > tot) {
-        addIssue(issues, "ERROR", "Parasitemia", `Infected RBC count (${inf}) cannot exceed total RBCs counted (${tot}).`, "morphParasiteInf");
-      } else if (inf !== null && tot !== null && tot > 0) {
-        parasitemiaPct = roundTo((inf / tot) * 100, 2);
-        if (parasitemiaPct >= 5) {
-          const msg = `CRITICAL: Severe parasitemia ${parasitemiaPct}% (≥5%). Urgent medical alert for severe P. falciparum malaria.`;
-          criticals.push(msg);
-          hrTriggers.push(`Malaria parasitemia ${parasitemiaPct}%`);
-          addIssue(issues, "ERROR", "Parasitemia", msg, "morphParasiteInf");
-        } else if (parasitemiaPct >= 2) {
-          hrTriggers.push(`Parasitemia ${parasitemiaPct}%`);
-          addIssue(issues, "WARNING", "Parasitemia", `High parasitemia ${parasitemiaPct}% (≥2%). Confirm speciation (thick/thin Giemsa + rapid Ag / Alethia DNA).`, "morphParasiteInf");
+      const infP = parseStrictNum(morph.parasiteInfectedRbcs, "Parasitemia", "Infected RBC count", "morphParasiteInf", issues, { min: 0 });
+      const totP = parseStrictNum(morph.parasiteTotalRbcs, "Parasitemia", "Total RBCs counted", "morphParasiteTot", issues, { gtZero: true });
+      if (infP.invalid || totP.invalid) {
+        hrTriggers.push("Intraerythrocytic parasites seen (verify count)");
+      } else if (infP.value !== null && totP.value !== null) {
+        if (infP.value > totP.value) {
+          hrTriggers.push("Intraerythrocytic parasites seen (verify count)");
+          addIssue(issues, "ERROR", "Parasitemia", `Infected RBC count (${infP.value}) cannot exceed total RBCs counted (${totP.value}).`, "morphParasiteInf");
         } else {
-          hrTriggers.push(`Intraerythrocytic parasites (${parasitemiaPct}%)`);
+          if (totP.value < 1000) {
+            addIssue(issues, "WARNING", "Parasitemia", `Only ${totP.value} RBCs counted (<1000 minimum recommended for accurate % parasitemia).`, "morphParasiteTot");
+          }
+          const rawPct = (infP.value / totP.value) * 100;
+          parasitemiaPct = roundTo(rawPct, 2);
+          if (infP.value === 0) {
+            hrTriggers.push("Intraerythrocytic parasites flagged (0 infected counted)");
+            addIssue(issues, "WARNING", "Parasitemia", "Parasites checkbox is checked, but infected RBC count is 0. Verify smear or uncheck.", "morphParasiteInf");
+          } else if (rawPct >= 5) {
+            const label = isBabesia ? "severe Babesia infection" : "severe P. falciparum malaria";
+            const msg = `CRITICAL: Severe parasitemia ${parasitemiaPct}% (≥5%). Urgent medical alert for ${label}.`;
+            criticals.push(msg);
+            hrTriggers.push(`${isBabesia ? "Babesia" : "Malaria"} parasitemia ${parasitemiaPct}%`);
+            addIssue(issues, "ERROR", "Parasitemia", msg, "morphParasiteInf");
+          } else if (rawPct >= 2) {
+            hrTriggers.push(`Parasitemia ${parasitemiaPct}%`);
+            addIssue(issues, "WARNING", "Parasitemia", `High parasitemia ${parasitemiaPct}% (≥2%). Confirm speciation (thick/thin Giemsa + rapid Ag / Alethia DNA).`, "morphParasiteInf");
+          } else {
+            hrTriggers.push(`Intraerythrocytic parasites (${parasitemiaPct}%)`);
+            addIssue(issues, "INFO", "Parasitemia", `Parasitemia ${parasitemiaPct}% (<2%). Confirm speciation (thick/thin Giemsa; differentiate Babesia vs Plasmodium).`, "morphParasiteInf");
+          }
         }
       } else {
         hrTriggers.push("Intraerythrocytic parasites seen");
@@ -915,56 +1076,80 @@
       }
     }
 
-    // Anemia, Hemolysis & Neoplasm Pattern Synthesis (using profile-aware MCV/Hb/WBC/PLT RIs!)
     const impressions = [];
-    const { hb, mcv, mchc, rdw, activePlt, reticAbs } = cbcEval.values;
     const { mentzerIndex, transferrinSat } = cbcEval.calculated;
-    const ferritin = num(cbc.ferritin);
-    const b12 = num(cbc.b12);
-    const folate = num(cbc.folate);
-    const ldh = num(cbc.ldh);
-    const haptoglobin = num(cbc.haptoglobin);
-    const indirectBili = num(cbc.indirectBili);
-    const effectiveReticAbs = reticAbs ?? manualEval?.retic?.absE9L ?? null;
+    const { ferritin, b12, folate, ldh, haptoglobin, indirectBili } = cbcEval.markers || {};
+    const validManRetic = manualEval?.retic?.qcOk === true ? manualEval.retic : null;
+    const effectiveReticAbs = reticAbs ?? validManRetic?.absE9L ?? null;
+    const reticRpiOkForHemolysis = reticAbs !== null || validManRetic?.rpi === null || validManRetic?.rpi === undefined || validManRetic.rpi >= 2.0;
     const hbLowRef = cbcEval.rowMap.get("HB")?.refLow ?? 120;
     const wbcLowRef = cbcEval.rowMap.get("WBC")?.refLow ?? 4.0;
+    const wbcHighRef = cbcEval.rowMap.get("WBC")?.refHigh ?? 11.0;
     const pltLowRef = cbcEval.rowMap.get("PLT")?.refLow ?? 150;
     const mcvLowRef = cbcEval.rowMap.get("MCV")?.refLow ?? 80;
     const mcvHighRef = cbcEval.rowMap.get("MCV")?.refHigh ?? 100;
+    const rdwHighRef = cbcEval.rowMap.get("RDW")?.refHigh ?? 14.5;
+    const reticAbsHighRef = cbcEval.rowMap.get("RET_ABS")?.refHigh ?? 115;
     const isAnemic = hb !== null && hb < hbLowRef;
     const isPancytopenic = isAnemic && effWbc !== null && effWbc < wbcLowRef && activePlt !== null && activePlt < pltLowRef;
     const hasHemolysisLabs = (ldh !== null && ldh > 250) || (haptoglobin !== null && haptoglobin < 0.3) || (indirectBili !== null && indirectBili > 17);
-    const smudgeCount = num(morph.smudgeCells) ?? 0;
+    const smudgeP = parseStrictNum(morph.smudgeCells, "Smudge Cells", "Smudge cell count", "morphSmudge", issues, { min: 0 });
+    const smudgeCount = !smudgeP.invalid && smudgeP.value !== null ? smudgeP.value : 0;
+
+    let emittedHemolysis = false;
+    let emittedMega = false;
 
     if (isPancytopenic) {
       impressions.push({ title: "Pancytopenia / Bone Marrow Failure Pattern", tone: "err", detail: "Low Hb, WBC, and PLT for patient profile. Differential: aplastic anemia, MDS, acute leukemia, megaloblastic anemia, hypersplenism (BM biopsy / HR)." });
     }
 
     if (isAnemic && mcv !== null) {
-      if (mcv < mcvLowRef) {
+      if (cbcEval.histogramPattern?.code === "C_artefact") {
+        impressions.push({ title: "Anemia Classification Held (Agglutination / High MCHC Artefact)", tone: "warn", detail: "MCV/MCHC are unreliable due to cold agglutination or analytical interference (MCHC >380 g/L). Pre-warm 37 °C / resolve interference before classifying." });
+      } else if (mcv < mcvLowRef) {
         if (ferritin !== null && ferritin >= 100) {
           impressions.push({ title: "Anemia of Inflammation (AI) / Non-IDA Microcytic Pattern", tone: "info", detail: `Microcytic (${mcv} fL) with ferritin ${ferritin} µg/L (≥100). Consider AI/CKD, thalassemia, sideroblastic anemia, or mixed IDA + inflammation.` });
-        } else if ((ferritin !== null && ferritin < 30) || (ferritin === null && ((transferrinSat !== null && transferrinSat < 15) || (mentzerIndex !== null && mentzerIndex > 13 && rdw !== null && rdw > 14.5)))) {
+        } else if (ferritin !== null && ferritin >= 30 && ferritin < 100 && transferrinSat !== null && transferrinSat < 15) {
+          impressions.push({ title: "Possible Iron Deficiency with Concurrent Inflammation", tone: "warn", detail: `Microcytic (${mcv} fL) with indeterminate ferritin (${ferritin} µg/L, 30–99) and low TSAT (${transferrinSat}% < 15%). Check soluble transferrin receptor / CRP.` });
+        } else if ((ferritin !== null && ferritin < 30) || (ferritin === null && ((transferrinSat !== null && transferrinSat < 15) || (mentzerIndex !== null && mentzerIndex > 13 && rdw !== null && rdw > rdwHighRef)))) {
           impressions.push({ title: "Iron Deficiency Anemia (IDA)", tone: "warn", detail: `Microcytic (${mcv} fL)${mentzerIndex !== null ? `, Mentzer ${mentzerIndex}` : ""}${transferrinSat !== null ? `, TSAT ${transferrinSat}%` : ""}${ferritin !== null ? `, ferritin ${ferritin} µg/L` : ""}. Follow up iron panel/GI blood loss.` });
-        } else if ((mentzerIndex !== null && mentzerIndex < 13) || (rdw !== null && rdw <= 14.5)) {
-          impressions.push({ title: "Thalassemia Trait (Differential)", tone: "info", detail: `Microcytic homogeneous (${mcv} fL, RDW ${rdw ?? "?"}%${mentzerIndex !== null ? `, Mentzer ${mentzerIndex} <13` : ""}). Consider Hb electrophoresis/HPLC.` });
+        } else if ((mentzerIndex !== null && mentzerIndex < 13) || (rdw !== null && rdw <= rdwHighRef)) {
+          const homoNote = rdw !== null && rdw <= rdwHighRef ? " homogeneous" : "";
+          const mentzerNote = mentzerIndex !== null ? `, Mentzer ${mentzerIndex}${mentzerIndex < 13 ? " <13" : ""}` : "";
+          impressions.push({ title: "Thalassemia Trait (Differential)", tone: "info", detail: `Microcytic${homoNote} (${mcv} fL, RDW ${rdw ?? "?"}%${mentzerNote}). Consider Hb electrophoresis/HPLC.` });
         } else {
           impressions.push({ title: "Microcytic Anemia Workup", tone: "info", detail: "Differential: IDA, Anemia of Inflammation (AI), thalassemia, sideroblastic anemia, lead toxicity (check ferritin, TIBC, retic, Hb electrophoresis)." });
         }
       } else if (mcv > mcvHighRef) {
         const hasMegaMorph = (poikGrades.macro_ovalocyte?.avg ?? 0) > 0 || wbcFlags.includes("hyperseg_neut");
         if (hasMegaMorph || (b12 !== null && b12 < 150) || (folate !== null && folate < 10)) {
+          emittedMega = true;
           impressions.push({ title: "Megaloblastic Anemia", tone: "warn", detail: "Macrocytic with oval-macrocytes/hypersegmented neutrophils or low B₁₂/folate. Check B₁₂, folate, MMA, homocysteine." });
         } else {
           impressions.push({ title: "Non-Megaloblastic Macrocytic Anemia", tone: "info", detail: "Differential: liver disease, alcohol, reticulocytosis, MDS, hypothyroidism, drugs (check retics, LFTs, TSH)." });
         }
       } else {
-        if ((effectiveReticAbs !== null && effectiveReticAbs > 115) || hasHemolysisLabs || hasSchistocytes) {
+        if ((effectiveReticAbs !== null && effectiveReticAbs > reticAbsHighRef && reticRpiOkForHemolysis) || hasHemolysisLabs || hasSchistocytes) {
+          emittedHemolysis = true;
           impressions.push({ title: "Normocytic — Hemolytic / Acute Blood Loss Pattern", tone: "warn", detail: "Elevated reticulocytes or hemolysis markers. Review DAT, LDH, haptoglobin, bilirubin, and poikilocytes." });
         } else if (!isPancytopenic) {
           impressions.push({ title: "Normocytic Hypoproliferative / Mixed Anemia", tone: "info", detail: "Differential: Anemia of Inflammation/CKD, early IDA, acute bleeding before retic rise, or marrow suppression." });
         }
       }
+    }
+
+    if (!emittedHemolysis && hasHemolysisLabs) {
+      impressions.push({ title: "Hemolysis Markers Abnormal", tone: "warn", detail: "Elevated LDH/indirect bilirubin or low haptoglobin detected outside a normocytic anemia branch. Review DAT, reticulocytes, and PBF for spherocytes/schistocytes." });
+    }
+    if (!emittedMega) {
+      if ((b12 !== null && b12 < 150) || (folate !== null && folate < 10)) {
+        impressions.push({ title: "Low Vitamin B₁₂ / Folate", tone: "warn", detail: "Deficient B₁₂ (<150 pmol/L) or folate (<10 nmol/L) — can occur with masked/normal MCV (e.g., mixed iron deficiency). Check MMA and homocysteine." });
+      } else if (b12 !== null && b12 >= 150 && b12 < 220) {
+        impressions.push({ title: "Borderline Vitamin B₁₂ (150–219 pmol/L)", tone: "info", detail: "Indeterminate B₁₂ level — order methylmalonic acid (MMA) or homocysteine to evaluate functional deficiency." });
+      }
+    }
+    if (ferritin !== null && ((ferritin >= 300) || (ferritin >= 200 && transferrinSat !== null && transferrinSat >= 45))) {
+      impressions.push({ title: "Elevated Ferritin / Possible Iron Overload", tone: "info", detail: `Ferritin ${ferritin} µg/L${transferrinSat !== null ? ` (TSAT ${transferrinSat}%)` : ""} — consider acute-phase inflammation, liver disease, transfusional overload, or hereditary hemochromatosis.` });
     }
 
     if ((poikGrades.spherocyte?.avg ?? 0) > 0 && (mchc ?? 0) > 360) {
@@ -979,8 +1164,11 @@
     if (wbcFlags.includes("pelger_huet")) {
       impressions.push({ title: "Pseudo-Pelger-Huët / Granulocytic Dysplasia", tone: "warn", detail: "Bilobed hyposegmented neutrophils — correlate with cytopenias to separate MDS/acquired dysplasia from benign inherited Pelger-Huët anomaly." });
     }
-    if (wbcFlags.includes("toxic_gran") && ((diffTotal >= diffTarget && getCell("bands").pct > 10) || (effWbc !== null && effWbc > 11))) {
+    if (wbcFlags.includes("toxic_gran") && ((!hasInvalidDiff && diffTotal >= diffTarget && getCell("bands").pct > 10) || (effWbc !== null && effWbc > wbcHighRef))) {
       impressions.push({ title: "Reactive Neutrophilia / Left Shift", tone: "info", detail: "Toxic granulation/Döhle bodies/vacuoles with leukocytosis or left shift favors bacterial infection or acute inflammation." });
+    }
+    if (inclusions.includes("polychromasia")) {
+      impressions.push({ title: "Polychromasia (Increased Reticulocytosis Clue)", tone: "info", detail: "Shift/polychromatophilic RBCs indicate active erythropoiesis (acute blood loss, hemolysis, or response to hematinic therapy). Correlate with absolute reticulocyte count." });
     }
     if (inclusions.includes("howell_jolly")) {
       impressions.push({ title: "Hyposplenism / Asplenia Clue (Howell-Jolly Bodies)", tone: "info", detail: "Nuclear DNA remnants suggest post-splenectomy state, functional hyposplenism (e.g., sickle cell disease), or severe megaloblastic anemia." });
@@ -997,26 +1185,31 @@
     if (inclusions.includes("hbc_crystals")) {
       impressions.push({ title: "Hemoglobin C / SC Disease Clue", tone: "info", detail: "Intracellular hexagonal crystals — confirm via Hb HPLC / electrophoresis." });
     }
+    if (inclusions.includes("cabot_rings")) {
+      impressions.push({ title: "Cabot Rings (Dyserythropoiesis Clue)", tone: "info", detail: "Figure-eight/ringed mitotic spindle remnants suggest severe anemia, megaloblastic anemia, MDS, or lead toxicity." });
+    }
     if (aplConcern) {
       impressions.push({ title: "Suspect Acute Promyelocytic Leukemia (APL)", tone: "err", detail: "Abnormal promyelocytes ≥20% or with Auer rods. Medical emergency: check PML::RARA, coagulation panel, and DIC status immediately." });
-    } else if (!hasNegativeDiff && ((diffTotal >= diffTarget && blastsPct >= 20) || blastsCount >= Math.ceil(diffTarget * 0.2))) {
-      impressions.push({ title: wbcFlags.includes("auer_rods") ? "Acute Myeloid Leukemia (AML)" : "Acute Leukemia (≥20% Blasts)", tone: "err", detail: "Urgent flow cytometry, cytogenetics, and molecular profiling." });
+    } else if (acuteLeukemiaBlasts || acuteLeukemiaBlastEq) {
+      impressions.push({ title: wbcFlags.includes("auer_rods") ? "Acute Myeloid Leukemia (AML)" : (acuteLeukemiaBlastEq ? "Acute Leukemia (≥20% Blast-Equivalents)" : "Acute Leukemia (≥20% Blasts)"), tone: "err", detail: "Urgent flow cytometry, cytogenetics, and molecular profiling." });
     } else if (wbcFlags.includes("hairy_cells")) {
       impressions.push({ title: "Suspect Hairy Cell Leukemia / Splenic Lymphoma", tone: "warn", detail: "Hairy/villous lymphocytes noted — recommend peripheral blood flow cytometry and BRAF V600E testing." });
-    } else if (effWbc !== null && effWbc > 25 && getCell("myelos").count > 0 && getCell("basos").pct >= 2) {
+    } else if (!hasInvalidDiff && diffTotal >= diffTarget && effWbc !== null && effWbc > 25 && getCell("myelos").count > 0 && getCell("basos").pct >= 2) {
       impressions.push({ title: "Myeloproliferative Pattern (Rule Out CML)", tone: "warn", detail: "Marked leukocytosis with myelocyte bulge and basophilia — test BCR::ABL1." });
-    } else if ((getCell("lymphs").abs ?? 0) > 5.0 && (wbcFlags.includes("smudge_many") || smudgeCount >= 20)) {
+    } else if (!hasInvalidDiff && !isPedsOrNewborn && diffTotal >= diffTarget && (getCell("lymphs").abs ?? 0) > 5.0 && (wbcFlags.includes("smudge_many") || smudgeCount >= 20)) {
       impressions.push({ title: "CLL / Mature Lymphoid Neoplasm Pattern", tone: "warn", detail: "Persistent absolute lymphocytosis + smudge cells — recommend peripheral blood flow cytometry." });
     }
 
     return {
       slideInfo,
       stainInfo,
+      filmUnacceptable,
       wbcEstimate,
       pltEstimate,
       diffTotal,
       diffTarget,
       diffComplete,
+      diffInvalid: hasInvalidDiff,
       hasAnyDiff,
       diffRows: diffWithAbs,
       anc,
@@ -1033,7 +1226,9 @@
   const evaluateManual = (caseState, cbcEval, settings, library = []) => {
     const man = caseState?.manual || {};
     const cbc = caseState?.cbc || {};
+    const sp = caseState?.specimen || {};
     const issues = [];
+    const hrTriggers = [];
     const hemoQcLimit = getSetting(settings, "hemoQcPct");
     const bfTbl = Array.isArray(library) ? library.find((t) => t.table === "RI-BF-MAN") : null;
     const bfMap = new Map();
@@ -1048,106 +1243,158 @@
     const pcvQcLimit = bfMap.get("PCV_QC")?.refHigh ?? 0.01;
     const esrStabLimit = bfMap.get("ESR_STAB")?.refHigh ?? 4;
 
-    // 1. Hemocytometer (Neubauer)
-    const s1 = num(man.hemoSide1);
-    const s2 = num(man.hemoSide2);
-    const dil = num(man.hemoDilution);
-    const sq = num(man.hemoSquares);
-    const depth = num(man.hemoDepth);
-    const bfMeta = Config.BODY_FLUID_TYPES[man.hemoFluidType] || Config.BODY_FLUID_TYPES.peripheral_blood;
-    let hemocytometer = { status: "empty", avg: null, diffPctMax: null, diffPctMean: null, qcOk: null, tncE6L: null, tncE9L: null, rbcE6L: null, rbcQcOk: null, rbcDiffPct: null, correctedCsfWbc: null, bfInterpretation: "", crystalNote: "", appearanceNote: "" };
-    if (s1 !== null && s2 !== null) {
-      if (s1 < 0 || s2 < 0 || dil === null || dil <= 0 || sq === null || sq <= 0 || depth === null || depth <= 0) {
+    const fluidKey = man.hemoFluidType;
+    const validFluidType = !fluidKey || hasOwn(Config.BODY_FLUID_TYPES, fluidKey);
+    if (!validFluidType) {
+      addIssue(issues, "ERROR", "Hemocytometer Fluid", `Unknown fluid type "${fluidKey}". Select Peripheral Blood, CSF, Serous, or Synovial.`, "manFluidType");
+    }
+    const bfMeta = validFluidType && fluidKey ? Config.BODY_FLUID_TYPES[fluidKey] : Config.BODY_FLUID_TYPES.peripheral_blood;
+    const fmtFailDiff = (rawVal, roundedVal, limit, dec = 2) => (roundedVal <= limit ? rawVal.toFixed(dec) : String(roundedVal));
+
+    const s1P = parseStrictNum(man.hemoSide1, "Hemocytometer Input", "Side 1 count", "manHemoSide1", issues, { min: 0, integer: true, integerSeverity: "INFO" });
+    const s2P = parseStrictNum(man.hemoSide2, "Hemocytometer Input", "Side 2 count", "manHemoSide2", issues, { min: 0, integer: true, integerSeverity: "INFO" });
+    const dilP = parseStrictNum(man.hemoDilution, "Hemocytometer Input", "Hemocytometer dilution", "manHemoDil", issues, { gtZero: true });
+    const sqP = parseStrictNum(man.hemoSquares, "Hemocytometer Input", "Hemocytometer squares", "manHemoSq", issues, { gtZero: true });
+    const depthP = parseStrictNum(man.hemoDepth, "Hemocytometer Input", "Chamber depth", "manHemoSide1", issues, { gtZero: true });
+
+    let hemocytometer = { status: "empty", avg: null, diffPctMax: null, diffPctMean: null, qcOk: null, tncE6L: null, tncE9L: null, tncDisplay: null, rbcE6L: null, rbcQcOk: null, rbcDiffPct: null, correctedCsfWbc: null, bfInterpretation: "", crystalNote: "", appearanceNote: "", unit: bfMeta.unit };
+
+    if ((s1P.present && !s2P.present) || (!s1P.present && s2P.present)) {
+      addIssue(issues, "WARNING", "Hemocytometer Input", "Enter both Side 1 and Side 2 counts to verify duplicate chamber QC.", "manHemoSide1");
+    }
+
+    let wbcQcOk = null;
+    let wbcTncE6L = null;
+    let wbcTncE9L = null;
+    let wbcTncDisplay = null;
+    let wbcAvg = null;
+    let wbcDiffPctMax = null;
+    let wbcDiffPctMean = null;
+    let wbcStatus = "empty";
+    let bfInterpretation = "";
+
+    if (validFluidType && !s1P.invalid && !s2P.invalid && s1P.value !== null && s2P.value !== null) {
+      if (dilP.invalid || sqP.invalid || depthP.invalid || dilP.value === null || sqP.value === null || depthP.value === null) {
         addIssue(issues, "ERROR", "Hemocytometer Input", "Hemocytometer counts must be ≥0 and dilution, squares, and depth must be >0.", "manHemoSide1");
       } else {
-        const avgRaw = (s1 + s2) / 2;
-        const avg = roundTo(avgRaw, 2);
-        const maxVal = Math.max(s1, s2);
-        const diff = Math.abs(s1 - s2);
+        const avgRaw = (s1P.value + s2P.value) / 2;
+        wbcAvg = roundTo(avgRaw, 2);
+        const maxVal = Math.max(s1P.value, s2P.value);
+        const diff = Math.abs(s1P.value - s2P.value);
         const diffPctMaxRaw = maxVal > 0 ? (diff / maxVal) * 100 : 0;
         const diffPctMeanRaw = avgRaw > 0 ? (diff / avgRaw) * 100 : 0;
-        const diffPctMax = roundTo(diffPctMaxRaw, 1);
-        const diffPctMean = roundTo(diffPctMeanRaw, 1);
-        const qcOk = diffPctMeanRaw <= hemoQcLimit;
-        const tncE6L = roundTo((avgRaw * dil) / (sq * depth), 1);
-        const tncE9L = roundTo(tncE6L / 1000, 2);
-
-        let rbcE6L = null;
-        let rbcQcOk = null;
-        let rbcDiffPct = null;
-        const rs1 = num(man.hemoRbcSide1);
-        const rs2 = num(man.hemoRbcSide2);
-        const rDil = num(man.hemoRbcDilution);
-        const rSq = num(man.hemoRbcSquares);
-        const sqArea = man.hemoRbcSquareType === "large" ? 1.0 : 0.04;
-        if (rs1 !== null && rs2 !== null) {
-          if (rs1 < 0 || rs2 < 0 || rDil === null || rDil <= 0 || rSq === null || rSq <= 0) {
-            addIssue(issues, "ERROR", "RBC Chamber Input", "RBC chamber counts must be ≥0 and RBC dilution/squares must be >0.", "manRbcS1");
-          } else {
-            const rAvgRaw = (rs1 + rs2) / 2;
-            const rDiffPctRaw = rAvgRaw > 0 ? (Math.abs(rs1 - rs2) / rAvgRaw) * 100 : 0;
-            rbcDiffPct = roundTo(rDiffPctRaw, 1);
-            rbcQcOk = rDiffPctRaw <= hemoQcLimit;
-            // Exact Neubauer volume (mm³ = µL) = rSq * sqArea (0.04 small or 1.0 large) * depth
-            rbcE6L = roundTo((rAvgRaw * rDil) / (rSq * sqArea * depth), 0);
-            if (!rbcQcOk) {
-              addIssue(issues, "ERROR", "RBC Hemocytometer QC", `RBC chamber sides differ by ${rbcDiffPct}% (> ±${hemoQcLimit}%). Clean, recharge, and repeat.`, "manRbcS1");
-            }
-          }
-        }
-
-        let correctedCsfWbc = null;
-        const bWbc = num(man.bfBloodWbc) ?? cbcEval.values.wbc;
-        const bRbc = num(man.bfBloodRbc) ?? cbcEval.values.rbc;
-        if (man.hemoFluidType === "csf" && rbcE6L !== null && rbcE6L > 0 && bWbc !== null && bRbc !== null && bRbc > 0) {
-          const expectedWbc = (bWbc * rbcE6L) / (bRbc * 1000);
-          correctedCsfWbc = roundTo(Math.max(0, tncE6L - expectedWbc), 1);
-        }
-
-        let bfInterpretation = "";
-        if (man.hemoFluidType === "csf") {
-          const effectiveWbc = correctedCsfWbc !== null ? correctedCsfWbc : tncE6L;
-          const isNewborn = cbcEval.profile.table === "RI-CBC-NP" && !cbcEval.profile.keyPrefix;
-          if (isNewborn) {
-            bfInterpretation = effectiveWbc > 30
-              ? `Elevated neonatal CSF TNC (${effectiveWbc} ×10⁶/L > 30): evaluate for neonatal meningitis.`
-              : `Within neonatal CSF TNC interval (${effectiveWbc} ×10⁶/L; RI 0–30).`;
-          } else if (effectiveWbc > csfCritHigh) {
-            bfInterpretation = `Elevated CSF TNC (${effectiveWbc} ×10⁶/L > ${csfCritHigh}): evaluate for meningitis/CNS process with 5-part cytospin diff & Gram stain.`;
-          } else if (effectiveWbc > csfRefHigh) {
-            bfInterpretation = `Borderline elevated CSF TNC (${effectiveWbc} ×10⁶/L; adult RI 0–${csfRefHigh}, neonate up to 30).`;
-          } else {
-            bfInterpretation = `Normal adult CSF TNC (${effectiveWbc} ×10⁶/L; RI 0–${csfRefHigh}).`;
-          }
-        } else if (man.hemoFluidType === "serous") {
-          bfInterpretation = tncE6L > serRefHigh ? `Elevated serous WBC (${tncE6L} ×10⁶/L > ${serRefHigh}): exudative/inflammatory/infectious process.` : `Serous WBC (${tncE6L} ×10⁶/L ≤ ${serRefHigh}).`;
-        } else if (man.hemoFluidType === "synovial") {
-          if (tncE6L > 50000) bfInterpretation = "Synovial WBC >50,000 ×10⁶/L: Septic arthritis (Group IV) until proven otherwise!";
-          else if (tncE6L >= 2000) bfInterpretation = "Synovial WBC 2,000–50,000 ×10⁶/L: Inflammatory (Group II/III — check crystals!).";
-          else if (tncE6L >= synRefHigh) bfInterpretation = `Synovial WBC ${synRefHigh}–2,000 ×10⁶/L: Non-inflammatory (Group I — OA/trauma).`;
-          else bfInterpretation = `Normal synovial WBC (<${synRefHigh} ×10⁶/L).`;
-        }
-
-        hemocytometer = { status: qcOk ? "pass" : "fail", avg, diffPctMax, diffPctMean, qcOk, tncE6L, tncE9L, rbcE6L, rbcQcOk, rbcDiffPct, correctedCsfWbc, bfInterpretation, crystalNote: "", appearanceNote: "", unit: bfMeta.unit };
-        if (!qcOk) {
-          addIssue(issues, "ERROR", "Hemocytometer QC", `Chamber sides differ by ${diffPctMean}% (mean basis; ${diffPctMax}% max basis), exceeding ±${hemoQcLimit}%. Clean, recharge, and repeat manual count.`, "manHemoSide1");
+        wbcDiffPctMax = roundTo(diffPctMaxRaw, 1);
+        wbcDiffPctMean = roundTo(diffPctMeanRaw, 1);
+        wbcQcOk = diffPctMeanRaw <= hemoQcLimit + 1e-9;
+        wbcTncE6L = roundTo((avgRaw * dilP.value) / (sqP.value * depthP.value), 1);
+        const tncE9Raw = wbcTncE6L / 1000;
+        wbcTncE9L = wbcTncE6L > 0 && roundTo(tncE9Raw, 2) === 0 ? roundTo(tncE9Raw, 3) : roundTo(tncE9Raw, 2);
+        wbcTncDisplay = bfMeta.unit === "×10⁹/L" ? wbcTncE9L : wbcTncE6L;
+        wbcStatus = wbcQcOk ? "pass" : "fail";
+        if (!wbcQcOk) {
+          const dispMean = fmtFailDiff(diffPctMeanRaw, wbcDiffPctMean, hemoQcLimit);
+          addIssue(issues, "ERROR", "Hemocytometer QC", `Chamber sides differ by ${dispMean}% (mean basis; ${wbcDiffPctMax}% max basis), exceeding ±${hemoQcLimit}%. Clean, recharge, and repeat manual count.`, "manHemoSide1");
         }
       }
     }
 
-    if (man.hemoFluidType !== "peripheral_blood" && man.bfAppearance && man.bfAppearance !== "clear") {
+    let rbcE6L = null;
+    let rbcQcOk = null;
+    let rbcDiffPct = null;
+    const rs1P = parseStrictNum(man.hemoRbcSide1, "RBC Chamber Input", "RBC Side 1 count", "manRbcS1", issues, { min: 0, integer: true, integerSeverity: "INFO" });
+    const rs2P = parseStrictNum(man.hemoRbcSide2, "RBC Chamber Input", "RBC Side 2 count", "manRbcS2", issues, { min: 0, integer: true, integerSeverity: "INFO" });
+    const rDilP = parseStrictNum(man.hemoRbcDilution, "RBC Chamber Input", "RBC dilution", "manRbcDil", issues, { gtZero: true });
+    const rSqP = parseStrictNum(man.hemoRbcSquares, "RBC Chamber Input", "RBC squares", "manRbcSq", issues, { gtZero: true });
+    if ((rs1P.present && !rs2P.present) || (!rs1P.present && rs2P.present)) {
+      addIssue(issues, "WARNING", "RBC Chamber Input", "Enter both RBC Side 1 and Side 2 counts to verify duplicate chamber QC.", "manRbcS1");
+    }
+    const validSqType = man.hemoRbcSquareType === "small" || man.hemoRbcSquareType === "large";
+    if (!validSqType && (rs1P.present || rs2P.present)) {
+      addIssue(issues, "ERROR", "RBC Chamber Input", `Invalid RBC square size "${man.hemoRbcSquareType}". Use "small" (0.04 mm²) or "large" (1.0 mm²).`, "manRbcSqType");
+    }
+    if (validFluidType && validSqType && !rs1P.invalid && !rs2P.invalid && rs1P.value !== null && rs2P.value !== null) {
+      if (rDilP.invalid || rSqP.invalid || depthP.invalid || rDilP.value === null || rSqP.value === null || depthP.value === null) {
+        addIssue(issues, "ERROR", "RBC Chamber Input", "RBC chamber counts must be ≥0 and RBC dilution, squares, and chamber depth must be >0.", "manRbcS1");
+      } else {
+        const sqArea = man.hemoRbcSquareType === "large" ? 1.0 : 0.04;
+        const rAvgRaw = (rs1P.value + rs2P.value) / 2;
+        const rDiffPctRaw = rAvgRaw > 0 ? (Math.abs(rs1P.value - rs2P.value) / rAvgRaw) * 100 : 0;
+        rbcDiffPct = roundTo(rDiffPctRaw, 1);
+        rbcQcOk = rDiffPctRaw <= hemoQcLimit + 1e-9;
+        rbcE6L = roundTo((rAvgRaw * rDilP.value) / (rSqP.value * sqArea * depthP.value), 0);
+        if (!rbcQcOk) {
+          const dispRbc = fmtFailDiff(rDiffPctRaw, rbcDiffPct, hemoQcLimit);
+          addIssue(issues, "ERROR", "RBC Hemocytometer QC", `RBC chamber sides differ by ${dispRbc}% (> ±${hemoQcLimit}%). Clean, recharge, and repeat.`, "manRbcS1");
+        }
+      }
+    }
+
+    let correctedCsfWbc = null;
+    let csfOverCorrected = false;
+    if (fluidKey === "csf") {
+      const bWbcOvP = parseStrictNum(man.bfBloodWbc, "CSF Correction Input", "Blood WBC override", "manBfBloodWbc", issues, { min: 0 });
+      const bRbcOvP = parseStrictNum(man.bfBloodRbc, "CSF Correction Input", "Blood RBC override", "manBfBloodRbc", issues, { gtZero: true });
+      const bWbc = bWbcOvP.invalid ? null : (bWbcOvP.present ? bWbcOvP.value : cbcEval.values.wbc);
+      const bRbc = bRbcOvP.invalid ? null : (bRbcOvP.present ? bRbcOvP.value : cbcEval.values.rbc);
+      if (wbcQcOk === true && rbcQcOk === true && rbcE6L !== null && rbcE6L > 0 && bWbc !== null && bRbc !== null && bRbc > 0) {
+        const expectedWbc = (bWbc * rbcE6L) / (bRbc * 1000);
+        if (expectedWbc > wbcTncE6L) {
+          csfOverCorrected = true;
+          addIssue(issues, "WARNING", "CSF Traumatic Tap", `Traumatic-tap correction (${roundTo(expectedWbc, 1)} ×10⁶/L) exceeds measured CSF TNC (${wbcTncE6L} ×10⁶/L). Verify dilutions, blood counts, and RBC/WBC chamber accuracy before calling CSF normal.`, "manBfBloodWbc");
+        }
+        if (man.bfXanthochromia || man.bfTubeClearing === "consistent") {
+          addIssue(issues, "WARNING", "CSF Traumatic Tap", "Traumatic-tap WBC subtraction applied despite xanthochromia or non-clearing bloody tubes (suspect SAH). Interpret corrected WBC with extreme caution.", "manBfXanthochromia");
+        }
+        correctedCsfWbc = roundTo(Math.max(0, wbcTncE6L - expectedWbc), 1);
+      }
+    }
+
+    if (wbcStatus !== "empty") {
+      if (!wbcQcOk) {
+        bfInterpretation = fluidKey !== "peripheral_blood" ? "Held — hemocytometer chamber QC failed (clean, recharge, and repeat)." : "";
+      } else if (fluidKey === "csf") {
+        const effectiveWbc = correctedCsfWbc !== null ? correctedCsfWbc : wbcTncE6L;
+        const isNewborn = cbcEval.profile.table === "RI-CBC-NP" && !cbcEval.profile.keyPrefix;
+        const overNote = csfOverCorrected ? " (Over-corrected from raw TNC — verify before releasing.)" : "";
+        if (isNewborn) {
+          bfInterpretation = effectiveWbc > 30
+            ? `Elevated neonatal CSF TNC (${effectiveWbc} ×10⁶/L > 30): evaluate for neonatal meningitis.${overNote}`
+            : `Within neonatal CSF TNC interval (${effectiveWbc} ×10⁶/L; RI 0–30).${overNote}`;
+        } else if (effectiveWbc > csfCritHigh) {
+          bfInterpretation = `Elevated CSF TNC (${effectiveWbc} ×10⁶/L > ${csfCritHigh}): evaluate for meningitis/CNS process with 5-part cytospin diff & Gram stain.${overNote}`;
+        } else if (effectiveWbc > csfRefHigh) {
+          bfInterpretation = `Borderline elevated CSF TNC (${effectiveWbc} ×10⁶/L; adult RI 0–${csfRefHigh}, neonate up to 30).${overNote}`;
+        } else {
+          bfInterpretation = `Normal adult CSF TNC (${effectiveWbc} ×10⁶/L; RI 0–${csfRefHigh}).${overNote}`;
+        }
+      } else if (fluidKey === "serous") {
+        bfInterpretation = wbcTncE6L > serRefHigh ? `Elevated serous WBC (${wbcTncE6L} ×10⁶/L > ${serRefHigh}): exudative/inflammatory/infectious process.` : `Serous WBC (${wbcTncE6L} ×10⁶/L ≤ ${serRefHigh}).`;
+      } else if (fluidKey === "synovial") {
+        if (wbcTncE6L > 50000) bfInterpretation = "Synovial WBC >50,000 ×10⁶/L: Septic arthritis (Group IV) until proven otherwise!";
+        else if (wbcTncE6L >= 2000) bfInterpretation = "Synovial WBC 2,000–50,000 ×10⁶/L: Inflammatory (Group II/III — check crystals!).";
+        else if (wbcTncE6L >= synRefHigh) bfInterpretation = `Synovial WBC ${synRefHigh}–2,000 ×10⁶/L: Non-inflammatory (Group I — OA/trauma).`;
+        else bfInterpretation = `Normal synovial WBC (<${synRefHigh} ×10⁶/L).`;
+      }
+    }
+
+    hemocytometer = { status: wbcStatus, avg: wbcAvg, diffPctMax: wbcDiffPctMax, diffPctMean: wbcDiffPctMean, qcOk: wbcQcOk, tncE6L: wbcTncE6L, tncE9L: wbcTncE9L, tncDisplay: wbcTncDisplay, rbcE6L, rbcQcOk, rbcDiffPct, correctedCsfWbc, bfInterpretation, crystalNote: "", appearanceNote: "", unit: bfMeta.unit };
+
+    if (validFluidType && fluidKey !== "peripheral_blood" && man.bfAppearance && man.bfAppearance !== "clear") {
       if (man.bfAppearance === "cloudy") {
         hemocytometer.appearanceNote = "Cloudy/turbid fluid suggests elevated WBCs, bacteria, crystals, or high protein.";
         addIssue(issues, "INFO", "Fluid Appearance", hemocytometer.appearanceNote, "manBfAppearance");
       } else if (man.bfAppearance === "bloody") {
         hemocytometer.appearanceNote = "Bloody fluid — evaluate traumatic tap vs true hemorrhage (check Tube 1→4 clearing & RBC correction).";
         addIssue(issues, "INFO", "Fluid Appearance", hemocytometer.appearanceNote, "manBfAppearance");
+        if (rbcQcOk === true && rbcE6L === 0) {
+          addIssue(issues, "WARNING", "Fluid Appearance", "Fluid appearance is marked bloody, but RBC chamber count is 0. Verify specimen labeling and appearance.", "manRbcS1");
+        }
       } else if (man.bfAppearance === "milky") {
         hemocytometer.appearanceNote = "Milky/chylous fluid — consider chylous (triglycerides) or pseudochylous (cholesterol) effusion.";
         addIssue(issues, "INFO", "Fluid Appearance", hemocytometer.appearanceNote, "manBfAppearance");
       } else if (man.bfAppearance === "xanthochromic") {
         hemocytometer.appearanceNote = "Xanthochromic appearance suggests in vivo RBC breakdown (SAH), hyperbilirubinemia, or high protein.";
-        if (man.hemoFluidType === "csf" && !man.bfXanthochromia) {
+        if (fluidKey === "csf" && !man.bfXanthochromia) {
           addIssue(issues, "WARNING", "CSF Xanthochromia", hemocytometer.appearanceNote, "manBfAppearance");
         } else {
           addIssue(issues, "INFO", "Fluid Appearance", hemocytometer.appearanceNote, "manBfAppearance");
@@ -1155,57 +1402,91 @@
       }
     }
 
-    if (man.hemoFluidType === "synovial" && man.bfCrystals && man.bfCrystals !== "none") {
-      hemocytometer.crystalNote = Config.CRYSTAL_TYPES[man.bfCrystals] || "";
-      if (man.bfCrystals === "msu") addIssue(issues, "INFO", "Synovial Crystals", "Monosodium urate (MSU) crystals identified — compatible with gout.", "manBfCrystals");
-      else if (man.bfCrystals === "cppd") addIssue(issues, "INFO", "Synovial Crystals", "CPPD crystals identified — compatible with pseudogout.", "manBfCrystals");
+    if (man.bfCrystals && man.bfCrystals !== "none") {
+      if (!hasOwn(Config.CRYSTAL_TYPES, man.bfCrystals)) {
+        addIssue(issues, "ERROR", "Synovial Crystals", `Unknown crystal type "${man.bfCrystals}".`, "manBfCrystals");
+      } else if (fluidKey !== "synovial") {
+        addIssue(issues, "WARNING", "Synovial Crystals", `Crystal finding "${man.bfCrystals}" ignored on non-synovial fluid (${fluidKey}).`, "manBfCrystals");
+      } else {
+        hemocytometer.crystalNote = Config.CRYSTAL_TYPES[man.bfCrystals];
+        if (man.bfCrystals === "msu") addIssue(issues, "INFO", "Synovial Crystals", "Monosodium urate (MSU) crystals identified — compatible with gout.", "manBfCrystals");
+        else if (man.bfCrystals === "cppd") addIssue(issues, "INFO", "Synovial Crystals", "CPPD crystals identified — compatible with pseudogout.", "manBfCrystals");
+        else if (man.bfCrystals === "cholesterol") addIssue(issues, "INFO", "Synovial Crystals", "Cholesterol crystals identified — associated with chronic inflammatory/rheumatoid effusions.", "manBfCrystals");
+      }
     }
 
-    // Body fluid differential validation
     let bfDiffTotal = 0;
     let hasBfDiff = false;
-    let hasNegBfDiff = false;
+    let hasInvalidBfDiff = false;
     const bfDiff = isPlainObj(man.bfDiff) ? man.bfDiff : {};
-    const bfKeys = bfMeta.diffMode === "5part"
-      ? ["pmn", "lymph", "mono", "eos", "baso", "abnormal"]
-      : ["pmn", "macrophageOther", "abnormal"];
-    bfKeys.forEach((k) => {
-      const v = num(bfDiff[k]);
-      if (v !== null && v < 0) {
-        hasNegBfDiff = true;
-        addIssue(issues, "ERROR", "Body Fluid Diff", `Cytospin percentage (${k}) cannot be negative.`, "bfDiffPmn");
-      } else if (v !== null) {
-        hasBfDiff = true;
-        bfDiffTotal += v;
+    if (validFluidType && bfMeta.diffMode !== "none") {
+      const bfKeys = bfMeta.diffMode === "5part"
+        ? ["pmn", "lymph", "mono", "eos", "baso", "abnormal"]
+        : ["pmn", "macrophageOther", "abnormal"];
+      const allBfKeys = ["pmn", "lymph", "mono", "eos", "baso", "macrophageOther", "abnormal"];
+      allBfKeys.filter((k) => !bfKeys.includes(k)).forEach((k) => {
+        if (String(bfDiff[k] ?? "").trim() !== "") {
+          addIssue(issues, "WARNING", "Body Fluid Diff", `Cytospin key "${k}" is not used in ${bfMeta.diffMode === "5part" ? "5-part" : "2-part"} mode and was ignored.`, "bfDiffPmn");
+        }
+      });
+      const parsedBf = {};
+      bfKeys.forEach((k) => {
+        const parsed = parseStrictNum(bfDiff[k], "Body Fluid Diff", `Cytospin percentage (${k})`, "bfDiffPmn", issues, { min: 0, max: 100 });
+        parsedBf[k] = parsed.value;
+        if (parsed.invalid) {
+          hasInvalidBfDiff = true;
+        } else if (parsed.value !== null) {
+          hasBfDiff = true;
+          bfDiffTotal += parsed.value;
+        }
+      });
+      bfDiffTotal = roundTo(bfDiffTotal, 2);
+      if (hasBfDiff && !hasInvalidBfDiff && Math.abs(bfDiffTotal - 100) > 1e-6) {
+        addIssue(issues, "WARNING", "Body Fluid Diff", `Cytospin ${bfMeta.diffMode === "5part" ? "5-part" : "2-part"} differential sums to ${bfDiffTotal}% (expected 100%).`, "bfDiffPmn");
       }
-    });
-    if (bfMeta.diffMode !== "none" && hasBfDiff && !hasNegBfDiff && bfDiffTotal !== 100) {
-      addIssue(issues, "WARNING", "Body Fluid Diff", `Cytospin ${bfMeta.diffMode === "5part" ? "5-part" : "2-part"} differential sums to ${bfDiffTotal}% (expected 100%).`, "bfDiffPmn");
+      if (!hasInvalidBfDiff && parsedBf.abnormal !== null && parsedBf.abnormal > 0) {
+        hrTriggers.push(`Body fluid abnormal/malignant cells (${parsedBf.abnormal}%)`);
+        addIssue(issues, "ERROR", "Body Fluid Abnormal Cells", `Abnormal/malignant cells reported on cytospin (${parsedBf.abnormal}%). Immediate Hematopathologist Referral (HR) required.`, "bfDiffAbn");
+      }
+      if (fluidKey === "csf" && !hasInvalidBfDiff && parsedBf.eos !== null && parsedBf.eos > 10) {
+        addIssue(issues, "WARNING", "CSF Eosinophilia", `Elevated CSF eosinophils (${parsedBf.eos}% > 10%) — evaluate for parasitic infection, shunt/foreign body reaction, fungal, or drug etiology.`, "bfDiffEos");
+      }
     }
-    if (man.hemoFluidType === "csf" && man.bfXanthochromia) {
+    if (fluidKey === "csf" && man.bfXanthochromia) {
+      if (man.bfAppearance === "clear") {
+        addIssue(issues, "WARNING", "Fluid Appearance", "Appearance is set to clear while CSF xanthochromia is checked — verify supernatant color.", "manBfAppearance");
+      }
       addIssue(issues, "WARNING", "CSF Xanthochromia", "Supernatant xanthochromia suggests subarachnoid hemorrhage (in vivo RBC breakdown) or hyperbilirubinemia/high protein — NOT a simple traumatic tap.", "manBfXanthochromia");
     }
-    if (man.hemoFluidType === "csf" && man.bfTubeClearing === "consistent") {
+    if (fluidKey === "csf" && man.bfTubeClearing === "consistent") {
+      if (man.bfAppearance === "clear") {
+        addIssue(issues, "WARNING", "Fluid Appearance", "Tube 1→4 consistent bloody clearing selected while appearance is marked clear — verify CSF tube observations.", "manBfTubeClearing");
+      }
       addIssue(issues, "WARNING", "CSF Tube Clearing", "Bloody appearance unchanged from Tube 1 → Tube 4 favors subarachnoid hemorrhage over traumatic tap.", "manBfTubeClearing");
     }
 
-    // 2. Manual Reticulocyte Count, CRC & RPI
     let retic = { status: "empty", relPct: null, absE9L: null, crc: null, maturationFactor: null, rpi: null, diffPct: null, qcOk: null, interpretation: "" };
-    const r1 = num(man.reticSlide1);
-    const r2 = num(man.reticSlide2);
-    const perSlide = num(man.reticRbcsPerSlide);
-    if (r1 !== null && r2 !== null) {
-      if (r1 < 0 || r2 < 0 || perSlide === null || perSlide <= 0) {
+    const r1P = parseStrictNum(man.reticSlide1, "Manual Retic Input", "Retic Slide 1 count", "manReticSlide1", issues, { min: 0, integer: true, integerSeverity: "INFO" });
+    const r2P = parseStrictNum(man.reticSlide2, "Manual Retic Input", "Retic Slide 2 count", "manReticSlide2", issues, { min: 0, integer: true, integerSeverity: "INFO" });
+    const perSlideP = parseStrictNum(man.reticRbcsPerSlide, "Manual Retic Input", "RBCs/slide", "manReticPerSlide", issues, { gtZero: true });
+    if ((r1P.present && !r2P.present) || (!r1P.present && r2P.present)) {
+      addIssue(issues, "WARNING", "Manual Retic Input", "Enter both Slide 1 and Slide 2 reticulocyte counts to verify duplicate slide QC.", "manReticSlide1");
+    }
+    if (!r1P.invalid && !r2P.invalid && r1P.value !== null && r2P.value !== null) {
+      if (perSlideP.invalid || perSlideP.value === null) {
         addIssue(issues, "ERROR", "Manual Retic Input", "Reticulocyte counts must be ≥0 and RBCs/slide must be >0.", "manReticSlide1");
-      } else if (r1 > perSlide || r2 > perSlide) {
+      } else if (r1P.value > perSlideP.value || r2P.value > perSlideP.value) {
         addIssue(issues, "ERROR", "Manual Retic Input", "Reticulocyte count per slide cannot exceed RBCs counted per slide.", "manReticSlide1");
       } else {
-        const total = r1 + r2;
-        const totalRbcs = perSlide * 2;
+        if (perSlideP.value < 500) {
+          addIssue(issues, "INFO", "Manual Retic Input", `Only ${perSlideP.value} RBCs/slide entered (standard SOP recommends ≥500 RBCs/slide, 1000 total).`, "manReticPerSlide");
+        }
+        const total = r1P.value + r2P.value;
+        const totalRbcs = perSlideP.value * 2;
         const avg = total / 2;
-        const diffPctRaw = avg > 0 ? (Math.abs(r1 - r2) / avg) * 100 : 0;
+        const diffPctRaw = avg > 0 ? (Math.abs(r1P.value - r2P.value) / avg) * 100 : 0;
         const diffPct = roundTo(diffPctRaw, 1);
-        const qcOk = diffPctRaw <= retQcLimit;
+        const qcOk = diffPctRaw <= retQcLimit + 1e-9;
         const relPct = roundTo((total / totalRbcs) * 100, 2);
         const rbcVal = cbcEval.values.rbc;
         const hctVal = cbcEval.values.hct;
@@ -1214,7 +1495,14 @@
         let maturationFactor = null;
         let rpi = null;
         let interpretation = "";
-        if (hctVal !== null && hctVal > 0) {
+        if (!qcOk) {
+          interpretation = "Held — duplicate slide QC failed (remix and recount).";
+          const dispRet = fmtFailDiff(diffPctRaw, diffPct, retQcLimit);
+          addIssue(issues, "WARNING", "Manual Retic QC", `Retic slide duplicates differ by ${dispRet}% (>${retQcLimit}% tolerance). Remix and recount 1000 RBCs.`, "manReticSlide1");
+        } else if (hctVal !== null && hctVal > 0.45) {
+          interpretation = "CRC/RPI applies to anemia (Hct ≤0.45 L/L); evaluate absolute reticulocyte count instead.";
+          addIssue(issues, "INFO", "Manual Retic RPI", `Hct ${hctVal} L/L > 0.45 — CRC/RPI is reserved for anemia and was not calculated.`, "manReticSlide1");
+        } else if (hctVal !== null && hctVal > 0) {
           crc = roundTo(relPct * (hctVal / 0.45), 2);
           maturationFactor = hctVal >= 0.40 ? 1.0 : (hctVal >= 0.30 ? 1.5 : (hctVal >= 0.20 ? 2.0 : 2.5));
           rpi = roundTo(crc / maturationFactor, 2);
@@ -1223,79 +1511,96 @@
             : `Inadequate marrow response (RPI ${rpi} < 2.0): favors hypoproliferative or ineffective erythropoiesis.`;
         }
         retic = { status: qcOk ? "pass" : "fail", relPct, absE9L, crc, maturationFactor, rpi, diffPct, qcOk, interpretation };
-        if (!qcOk) {
-          addIssue(issues, "WARNING", "Manual Retic QC", `Retic slide duplicates differ by ${diffPct}% (>${retQcLimit}% tolerance). Remix and recount 1000 RBCs.`, "manReticSlide1");
-        }
       }
     }
 
-    // 3. Manual Microhematocrit (PCV)
     let pcv = { status: "empty", mean: null, diff: null, qcOk: null };
-    const p1 = num(man.pcvTube1);
-    const p2 = num(man.pcvTube2);
-    if (p1 !== null && p2 !== null) {
-      if (p1 < 0 || p2 < 0 || p1 > 1 || p2 > 1) {
-        pcv = { status: "invalid", mean: null, diff: null, qcOk: false };
-        addIssue(issues, "ERROR", "Microhematocrit Input", "PCV values must be SI decimal fractions between 0 and 1 L/L (e.g., 0.42).", "manPcvTube1");
-      } else {
-        const mean = roundTo((p1 + p2) / 2, 3);
-        const diffRaw = Math.abs(p1 - p2);
-        const diff = roundTo(diffRaw, 3);
-        const hemolyzed = man.pcvPlasmaAppearance === "pink" || Boolean(caseState?.specimen?.hemolyzed);
-        const qcOk = !hemolyzed && diffRaw <= pcvQcLimit + 1e-9;
-        pcv = { status: hemolyzed ? "invalid" : (qcOk ? "pass" : "fail"), mean, diff, qcOk };
-        if (hemolyzed) {
-          addIssue(issues, "ERROR", "Microhematocrit Invalid", "Hemolyzed specimen / pink-tinged plasma — lysed RBCs falsely lower PCV. Reject manual microhematocrit result.", "manPcvPlasma");
-        } else if (!qcOk) {
-          addIssue(issues, "WARNING", "Microhematocrit QC", `Duplicate capillary tubes differ by ${diff.toFixed(3)} L/L (>${pcvQcLimit} L/L tolerance). Repeat spin.`, "manPcvTube1");
-        }
+    const validPcvPlasma = !man.pcvPlasmaAppearance || ["straw", "icteric", "cloudy", "pink"].includes(man.pcvPlasmaAppearance);
+    if (!validPcvPlasma) {
+      addIssue(issues, "ERROR", "Microhematocrit Input", `Unknown plasma appearance "${man.pcvPlasmaAppearance}".`, "manPcvPlasma");
+    }
+    const p1P = parseStrictNum(man.pcvTube1, "Microhematocrit Input", "PCV Tube 1", "manPcvTube1", issues, { gtZero: true, max: 1, ltMax: true });
+    const p2P = parseStrictNum(man.pcvTube2, "Microhematocrit Input", "PCV Tube 2", "manPcvTube2", issues, { gtZero: true, max: 1, ltMax: true });
+    if ((p1P.present && !p2P.present) || (!p1P.present && p2P.present)) {
+      addIssue(issues, "WARNING", "Microhematocrit Input", "Enter both PCV Tube 1 and Tube 2 values to verify duplicate spin QC.", "manPcvTube1");
+    }
+    if (p1P.invalid || p2P.invalid) {
+      pcv = { status: "invalid", mean: null, diff: null, qcOk: false };
+    } else if (p1P.value !== null && p2P.value !== null) {
+      const mean = roundTo((p1P.value + p2P.value) / 2, 3);
+      const diffRaw = Math.abs(p1P.value - p2P.value);
+      const diff = roundTo(diffRaw, 3);
+      const hemolyzed = man.pcvPlasmaAppearance === "pink" || Boolean(sp.hemolyzed);
+      const qcOk = validPcvPlasma && !hemolyzed && diffRaw <= pcvQcLimit + 1e-9;
+      pcv = { status: (!validPcvPlasma || hemolyzed) ? "invalid" : (qcOk ? "pass" : "fail"), mean: (!validPcvPlasma || hemolyzed) ? null : mean, diff, qcOk };
+      if (hemolyzed) {
+        addIssue(issues, "ERROR", "Microhematocrit Invalid", "Hemolyzed specimen / pink-tinged plasma — lysed RBCs falsely lower PCV. Reject manual microhematocrit result.", "manPcvPlasma");
+      } else if (!qcOk && validPcvPlasma) {
+        const shownDiff = fmtFailDiff(diffRaw, diff, pcvQcLimit, 4);
+        addIssue(issues, "WARNING", "Microhematocrit QC", `Duplicate capillary tubes differ by ${shownDiff} L/L (>${pcvQcLimit} L/L tolerance). Repeat spin.`, "manPcvTube1");
       }
     }
 
-    // 4. Westergren ESR
     let esr = { status: "empty", val: null, limit: null };
-    const esrVal = num(man.esrMmHr);
-    const esrAge = num(man.esrAgeYears) ?? num(caseState?.patient?.ageYears);
-    const esrHrs = num(man.esrHoursSinceDraw);
-    if (esrVal !== null && esrVal < 0) {
-      addIssue(issues, "ERROR", "ESR Input", "ESR cannot be negative.", "manEsrVal");
-    } else if (esrVal !== null) {
-      if (esrHrs !== null && esrHrs > esrStabLimit) {
-        addIssue(issues, "WARNING", "ESR Stability", `ESR performed at ${esrHrs} h (>${esrStabLimit} h stability). Aging RBCs swell and settle slower (falsely low).`, "manEsrHours");
+    const esrP = parseStrictNum(man.esrMmHr, "ESR Input", "ESR", "manEsrVal", issues, { min: 0, max: 200 });
+    const esrAgeOvP = parseStrictNum(man.esrAgeYears, "ESR Input", "ESR age", "manEsrAge", issues, { min: 0 });
+    const esrHrsOvP = parseStrictNum(man.esrHoursSinceDraw, "ESR Input", "ESR hours since draw", "manEsrHours", issues, { min: 0 });
+    const validEsrSex = !man.esrSex || ["unspecified", "male", "female"].includes(man.esrSex);
+    if (!validEsrSex) {
+      addIssue(issues, "ERROR", "ESR Input", `Unknown ESR sex limit "${man.esrSex}". Use unspecified, male, or female.`, "manEsrSex");
+    }
+    if (!esrP.invalid && esrP.value !== null) {
+      if (sp.storageTemp === "frozen") {
+        addIssue(issues, "ERROR", "ESR Stability", "Frozen whole blood lyses RBCs and is invalid for Westergren ESR.", "spStorageTemp");
+      } else {
+        const esrHrs = esrHrsOvP.invalid ? null : (esrHrsOvP.present ? esrHrsOvP.value : num(sp.transitHours));
+        const effStabLimit = sp.storageTemp === "4C" ? 24 : esrStabLimit;
+        if (esrHrs !== null && esrHrs > effStabLimit) {
+          addIssue(issues, "WARNING", "ESR Stability", `ESR performed at ${esrHrs} h (>${effStabLimit} h ${sp.storageTemp === "4C" ? "4–8 °C" : "RT"} stability). Aging RBCs swell and settle slower (falsely low).`, "manEsrHours");
+        }
+        const esrAge = esrAgeOvP.invalid ? null : (esrAgeOvP.present ? esrAgeOvP.value : num(caseState?.patient?.ageYears));
+        const isAge50Plus = (esrAge !== null && esrAge >= 50) || (esrAge === null && caseState?.patient?.populationProfile === "elderly");
+        const sex = validEsrSex && man.esrSex && man.esrSex !== "unspecified" ? man.esrSex : (cbcEval.profile.sex || "unspecified");
+        const limit = sex === "male" ? (isAge50Plus ? 20 : 15) : (sex === "female" ? (isAge50Plus ? 30 : 20) : 20);
+        esr = { status: esrP.value > limit ? "high" : "normal", val: esrP.value, limit };
       }
-      const sex = man.esrSex !== "unspecified" ? man.esrSex : (cbcEval.profile.sex || "unspecified");
-      const limit = sex === "male" ? (esrAge !== null && esrAge >= 50 ? 20 : 15) : (sex === "female" ? (esrAge !== null && esrAge >= 50 ? 30 : 20) : 20);
-      esr = { status: esrVal > limit ? "high" : "normal", val: esrVal, limit };
     }
 
-    // 5. Citrate High-Hct Adjustment (CLSI H21: C = 0.00185 * (100 - Hct%) * V_blood)
     let citrateAdjust = { status: "empty", hct: null, requiredCitrateMl: null, standardCitrateMl: null, removeCitrateMl: null, totalVolMl: null };
-    const manHctRaw = num(man.citrateHct);
-    const cHct = resolveEffectiveHct(cbc, man).value;
-    const vBlood = num(man.citrateBloodVolMl);
-    const ratio = num(man.citrateStandardRatio);
-    if (manHctRaw !== null && (manHctRaw < 0 || manHctRaw >= 1)) {
-      addIssue(issues, "ERROR", "Citrate Hct Units", `Hct ${manHctRaw} must be an SI decimal fraction < 1.0 L/L (e.g., 0.65 instead of 65%).`, "manCitrateHct");
-    } else if (cHct !== null && cHct > 0 && cHct < 1 && vBlood !== null && vBlood > 0 && ratio !== null && ratio > 0) {
+    const manHctP = parseStrictNum(man.citrateHct, "Citrate Hct Units", "Citrate Hct", "manCitrateHct", issues, { gtZero: true, max: 1, ltMax: true });
+    const vBloodP = parseStrictNum(man.citrateBloodVolMl, "Citrate Volume", "Blood volume (mL)", "manCitrateVol", issues, { gtZero: true });
+    const ratioP = parseStrictNum(man.citrateStandardRatio, "Citrate Ratio", "Standard blood:citrate ratio", "manCitrateVol", issues, { gtZero: true });
+    const cHct = manHctP.invalid ? null : (manHctP.present ? manHctP.value : resolveEffectiveHct(cbc, man).cbcValid);
+    if (!manHctP.invalid && !vBloodP.invalid && !ratioP.invalid && cHct !== null && vBloodP.value !== null && ratioP.value !== null) {
+      if (Math.abs(ratioP.value - 9) > 1e-6) {
+        addIssue(issues, "WARNING", "Citrate Ratio", `Standard ratio ${ratioP.value}:1 differs from 9:1 — verify CLSI H21 3.2% sodium citrate formula applicability.`, "manCitrateVol");
+      }
+      if (cHct > 0.80) {
+        addIssue(issues, "WARNING", "Citrate Hct Units", `Extreme Hct (${cHct} L/L > 0.80) — confirm specimen hematocrit before adjusting citrate tube.`, "manCitrateHct");
+      }
       const hctPct = cHct * 100;
-      const standardCitrateMl = roundTo(vBlood / ratio, 3);
+      const standardCitrateMl = roundTo(vBloodP.value / ratioP.value, 3);
       if (cHct > 0.55) {
-        const requiredCitrateMl = roundTo(0.00185 * (100 - hctPct) * vBlood, 3);
-        const removeCitrateMl = roundTo(Math.max(0, standardCitrateMl - requiredCitrateMl), 3);
+        const requiredCitrateMl = roundTo(0.00185 * (100 - hctPct) * vBloodP.value, 3);
+        const rawRemove = standardCitrateMl - requiredCitrateMl;
+        if (rawRemove < 0) {
+          addIssue(issues, "WARNING", "Citrate Volume", `Required citrate (${requiredCitrateMl} mL) exceeds standard tube citrate (${standardCitrateMl} mL); add citrate rather than removing.`, "manCitrateVol");
+        }
+        const removeCitrateMl = roundTo(Math.max(0, rawRemove), 3);
         citrateAdjust = {
           status: "adjust",
           hct: cHct,
           requiredCitrateMl,
           standardCitrateMl,
           removeCitrateMl,
-          totalVolMl: roundTo(vBlood + requiredCitrateMl, 3),
+          totalVolMl: roundTo(vBloodP.value + requiredCitrateMl, 3),
         };
       } else {
-        citrateAdjust = { status: "standard", hct: cHct, requiredCitrateMl: standardCitrateMl, standardCitrateMl, removeCitrateMl: 0, totalVolMl: roundTo(vBlood + standardCitrateMl, 3) };
+        citrateAdjust = { status: "standard", hct: cHct, requiredCitrateMl: standardCitrateMl, standardCitrateMl, removeCitrateMl: 0, totalVolMl: roundTo(vBloodP.value + standardCitrateMl, 3) };
       }
     }
 
-    return { hemocytometer, bfDiffTotal, hasBfDiff, retic, pcv, esr, citrateAdjust, issues };
+    return { hemocytometer, bfDiffTotal, hasBfDiff, retic, pcv, esr, citrateAdjust, hrTriggers, issues };
   };
 
   const evaluateHemostasis = (caseState, cbcEval, morphEval, library, settings) => {
@@ -1448,8 +1753,8 @@
     const suggestedFactors = [];
     const histBleed = Boolean(ptState.historyBleeding);
     const histThromb = Boolean(ptState.historyThrombosis);
-    const creatinine = num(caseState?.cbc?.creatinine);
-    const ast = num(caseState?.cbc?.ast);
+    const creatinine = cbcEval.markers?.creatinine ?? null;
+    const ast = cbcEval.markers?.ast ?? null;
     let title = "";
     if (extrinsicHigh && apttHigh) {
       title = "Combined Prolonged PT & aPTT (Common / Multiple Factors)";
@@ -1680,11 +1985,14 @@
           };
         }
       } else if (hasExtrinsic && aptt !== null && fib !== null && ddHigh) {
+        const clues = [];
+        if (isPregnant && ast !== null && ast >= 70) clues.push(`HELLP clue: pregnancy + AST ${ast} U/L (≥70).`);
+        if (creatinine !== null && creatinine >= 130) clues.push(`HUS clue: creatinine ${creatinine} µmol/L (≥130).`);
         tma = {
           category: "indeterminate_ddimer",
           tone: "warn",
           title: "MAHA with Normal PT/aPTT/Fib but Elevated D-dimer",
-          detail: `D-dimer (${dDimer} mg/L FEU) is elevated: evaluate early/compensated DIC alongside TTP/HUS/HELLP (check ADAMTS-13, Cr, AST).${adamts13 !== null && adamts13 < 10 ? ` Severe ADAMTS-13 deficiency (${adamts13}% < 10%) confirms TTP.` : ""}`,
+          detail: `D-dimer (${dDimer} mg/L FEU) is elevated: evaluate early/compensated DIC alongside TTP/HUS/HELLP (check ADAMTS-13, Cr, AST).${adamts13 !== null && adamts13 < 10 ? ` Severe ADAMTS-13 deficiency (${adamts13}% < 10%) confirms TTP.` : ""}${clues.length ? ` ${clues.join(" ")}` : ""}`,
         };
       } else {
         tma = {
@@ -1731,7 +2039,7 @@
       ...morphEval.criticals,
       ...hemostasisEval.criticals,
     ];
-    const hrTriggers = [...new Set([...cbcEval.hrTriggers, ...morphEval.hrTriggers])];
+    const hrTriggers = [...new Set([...cbcEval.hrTriggers, ...morphEval.hrTriggers, ...manualEval.hrTriggers])];
 
     const errorCount = allIssues.filter((i) => i.severity === "ERROR").length;
     const warnCount = allIssues.filter((i) => i.severity === "WARNING").length;

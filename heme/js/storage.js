@@ -359,20 +359,28 @@
         ["CBC", "Rule of Three", ce.ruleOfThree?.status || "", ce.ruleOfThree?.message || ""],
       ];
       if (me.hasAnyDiff) {
-        me.diffRows.filter((r) => r.count > 0).forEach((r) => {
-          rows.push(["WBC Diff", r.label, `${r.pct}%`, r.abs !== null ? `${r.abs} ×10⁹/L` : ""]);
-        });
-        if (me.anc !== null) rows.push(["WBC Diff", "ANC (×10⁹/L)", me.anc, me.anc < 0.5 ? "CRITICAL" : ""]);
+        if (me.diffInvalid) {
+          rows.push(["WBC Diff", "Differential", "HELD", "Invalid count entry — correct errors before reporting"]);
+        } else {
+          me.diffRows.filter((r) => r.count > 0).forEach((r) => {
+            rows.push(["WBC Diff", r.label, `${r.pct}%`, r.abs !== null ? `${r.abs} ×10⁹/L` : ""]);
+          });
+          if (me.anc !== null) rows.push(["WBC Diff", "ANC (×10⁹/L)", me.anc, me.anc < 0.5 ? "CRITICAL" : ""]);
+        }
       }
       if (man.hemocytometer?.status !== "empty") {
-        const tncVal = caseState?.manual?.hemoFluidType === "peripheral_blood" ? man.hemocytometer.tncE9L : man.hemocytometer.tncE6L;
-        rows.push(["Manual", `Hemocytometer TNC (${man.hemocytometer.unit})`, tncVal ?? "", man.hemocytometer.qcOk ? "QC Pass" : "QC Fail"]);
+        rows.push(["Manual", `Hemocytometer TNC (${man.hemocytometer.unit})`, man.hemocytometer.tncDisplay ?? "", man.hemocytometer.qcOk ? "QC Pass" : "QC Fail"]);
         if (man.hemocytometer.correctedCsfWbc !== null) rows.push(["Manual", "Corrected CSF WBC (×10⁶/L)", man.hemocytometer.correctedCsfWbc, "Traumatic tap adjustment"]);
       }
       if (man.retic?.status !== "empty") {
-        rows.push(["Manual", "Reticulocyte (% / Abs / RPI)", `${man.retic.relPct}%`, `Abs ${man.retic.absE9L ?? "—"} ×10⁹/L | RPI ${man.retic.rpi ?? "—"}`]);
+        const retQc = man.retic.qcOk ? "QC Pass" : "QC Fail";
+        rows.push(["Manual", "Reticulocyte (% / Abs / RPI)", `${man.retic.relPct}%`, `Abs ${man.retic.absE9L ?? "—"} ×10⁹/L | RPI ${man.retic.rpi ?? "—"} (${retQc})`]);
       }
-      if (man.pcv?.status !== "empty") rows.push(["Manual", "Manual Microhematocrit PCV (L/L)", man.pcv.mean ?? "", man.pcv.qcOk ? "QC Pass" : "QC Fail"]);
+      if (man.pcv?.status !== "empty") {
+        const pcvVal = man.pcv.status === "invalid" ? "INVALID" : (man.pcv.mean ?? "");
+        const pcvNote = man.pcv.status === "invalid" ? "INVALID" : (man.pcv.qcOk ? "QC Pass" : "QC Fail");
+        rows.push(["Manual", "Manual Microhematocrit PCV (L/L)", pcvVal, pcvNote]);
+      }
       if (man.esr?.status !== "empty") rows.push(["Manual", "Westergren ESR (mm/h)", man.esr.val ?? "", `Limit ≤${man.esr.limit} (${man.esr.status})`]);
       if (man.citrateAdjust?.status === "adjust") rows.push(["Manual", "CLSI H21 Adjusted Citrate (mL)", man.citrateAdjust.requiredCitrateMl ?? "", `Remove ${man.citrateAdjust.removeCitrateMl} mL`]);
       if (he.qcBlocked) {
@@ -430,20 +438,30 @@
       if (ce.values?.activePlt !== null) cbcParts.push(`PLT ${ce.values.activePlt}${ce.values.usingCitratePlt ? " (citrate ×1.1)" : ""}`);
       if (cbcParts.length > 0) lines.push(`CBC: ${cbcParts.join(" | ")}`);
       if (ce.ruleOfThree?.status && ce.ruleOfThree.status !== "empty") lines.push(`Rule of Three: ${ce.ruleOfThree.status.toUpperCase()}`);
+      if (me.filmUnacceptable) {
+        lines.push(`Film Quality: ${me.slideInfo?.label || "Check slide"} | Stain: ${me.stainInfo?.label || "Check stain"}`);
+      }
       if (me.hasAnyDiff) {
-        const diffSummary = me.diffRows.filter((r) => r.count > 0).map((r) => `${r.short} ${r.pct}%`).join(", ");
-        lines.push(`Diff (${me.diffTotal}/${me.diffTarget}): ${diffSummary}${me.anc !== null ? ` | ANC ${me.anc} ×10⁹/L` : ""}`);
+        if (me.diffInvalid) {
+          lines.push("Diff: HELD — invalid count entry");
+        } else {
+          const diffSummary = me.diffRows.filter((r) => r.count > 0).map((r) => `${r.short} ${r.pct}%`).join(", ");
+          lines.push(`Diff (${me.diffTotal}/${me.diffTarget}): ${diffSummary}${me.anc !== null ? ` | ANC ${me.anc} ×10⁹/L` : ""}`);
+        }
       }
       if (me.impressions?.length > 0) lines.push(`Morphology Synthesis: ${me.impressions.map((i) => i.title).join("; ")}`);
       if (man.hemocytometer?.status !== "empty") {
-        const tncVal = caseState?.manual?.hemoFluidType === "peripheral_blood" ? man.hemocytometer.tncE9L : man.hemocytometer.tncE6L;
         const appStr = caseState?.manual?.hemoFluidType !== "peripheral_blood" && caseState?.manual?.bfAppearance && caseState.manual.bfAppearance !== "clear"
           ? ` | Appearance: ${Config.BF_APPEARANCES[caseState.manual.bfAppearance] || caseState.manual.bfAppearance}`
           : "";
-        lines.push(`Hemocytometer TNC: ${tncVal} ${man.hemocytometer.unit} (${man.hemocytometer.qcOk ? "QC Pass" : "QC Fail"})${man.hemocytometer.correctedCsfWbc !== null ? ` | Corr CSF WBC ${man.hemocytometer.correctedCsfWbc} ×10⁶/L` : ""}${appStr}`);
+        lines.push(`Hemocytometer TNC: ${man.hemocytometer.tncDisplay} ${man.hemocytometer.unit} (${man.hemocytometer.qcOk ? "QC Pass" : "QC Fail"})${man.hemocytometer.correctedCsfWbc !== null ? ` | Corr CSF WBC ${man.hemocytometer.correctedCsfWbc} ×10⁶/L` : ""}${appStr}`);
       }
-      if (man.retic?.status !== "empty") lines.push(`Manual Retic: ${man.retic.relPct}%${man.retic.rpi !== null ? ` | RPI ${man.retic.rpi}` : ""}`);
-      if (man.pcv?.status !== "empty") lines.push(`Manual PCV: ${man.pcv.mean} L/L (${man.pcv.qcOk ? "QC Pass" : "QC Fail"})`);
+      if (man.retic?.status !== "empty") lines.push(`Manual Retic: ${man.retic.relPct}%${man.retic.rpi !== null ? ` | RPI ${man.retic.rpi}` : ""} (${man.retic.qcOk ? "QC Pass" : "QC Fail"})`);
+      if (man.pcv?.status !== "empty") {
+        lines.push(man.pcv.status === "invalid"
+          ? "Manual PCV: INVALID"
+          : `Manual PCV: ${man.pcv.mean} L/L (${man.pcv.qcOk ? "QC Pass" : "QC Fail"})`);
+      }
       if (man.esr?.status !== "empty") lines.push(`ESR: ${man.esr.val} mm/h (limit ≤${man.esr.limit})`);
       if (man.citrateAdjust?.status === "adjust") lines.push(`CLSI H21 Citrate Adjust: ${man.citrateAdjust.requiredCitrateMl} mL (remove ${man.citrateAdjust.removeCitrateMl} mL)`);
       if (he.qcBlocked) {

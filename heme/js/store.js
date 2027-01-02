@@ -234,8 +234,8 @@
       }
       const nextMorph = mergeSchema(fresh.morphology, rawCs.morphology);
       nextMorph.poikilocytes = safePoik;
-      nextMorph.wbcFlags = nextMorph.wbcFlags.filter((k) => VALID_WBC_FLAGS.has(k));
-      nextMorph.inclusions = nextMorph.inclusions.filter((k) => VALID_INCLUSIONS.has(k));
+      nextMorph.wbcFlags = [...new Set(nextMorph.wbcFlags.filter((k) => VALID_WBC_FLAGS.has(k)))];
+      nextMorph.inclusions = [...new Set(nextMorph.inclusions.filter((k) => VALID_INCLUSIONS.has(k)))];
       if (!hasOwn(Config.SLIDE_QUALITIES, nextMorph.slideQuality)) nextMorph.slideQuality = "acceptable";
       if (!hasOwn(Config.STAIN_QUALITIES, nextMorph.stainQuality)) nextMorph.stainQuality = "acceptable";
       if (nextMorph.diffTarget !== "100" && nextMorph.diffTarget !== "200") nextMorph.diffTarget = "100";

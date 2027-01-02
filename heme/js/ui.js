@@ -552,10 +552,10 @@
               <span class="result-box-val">${me.wbcEstimate.est !== null ? `${me.wbcEstimate.est} ×10⁹/L` : "—"}</span>
               <span class="result-box-sub">${me.wbcEstimate.lo !== null ? `Acceptable: ${me.wbcEstimate.lo}–${me.wbcEstimate.hi} (${me.wbcEstimate.status.toUpperCase()})` : `Factor ×${Store.settings.wbcFieldFactor}`}</span>
             </div>
-            <div class="result-box ${me.pltEstimate.status === "pass" ? "is-ok" : (me.pltEstimate.status === "fail" ? "is-warn" : "")}">
+            <div class="result-box ${me.pltEstimate.status === "pass" ? "is-ok" : (me.pltEstimate.status === "fail" || me.pltEstimate.status === "invalid" ? "is-warn" : "")}">
               <span class="result-box-label">PBF PLT Estimate</span>
               <span class="result-box-val">${me.pltEstimate.est !== null ? `${me.pltEstimate.est} ×10⁹/L` : "—"}</span>
-              <span class="result-box-sub">${me.pltEstimate.avgPerHpf !== null ? `${me.pltEstimate.avgPerHpf}/HPF (norm 7–21) ${me.pltEstimate.lo !== null ? `· Acc: ${me.pltEstimate.lo}–${me.pltEstimate.hi}` : ""}` : `Factor ×${Store.settings.pltFieldFactor}`}</span>
+              <span class="result-box-sub">${me.pltEstimate.avgPerHpf !== null ? `${me.pltEstimate.avgPerHpf}/HPF (norm 7–21) ${me.pltEstimate.status === "invalid" ? "· INVALID (clumped EDTA)" : (me.pltEstimate.lo !== null ? `· Acc: ${me.pltEstimate.lo}–${me.pltEstimate.hi}` : "")}` : `Factor ×${Store.settings.pltFieldFactor}`}</span>
             </div>
           </div>
         </div>`,
@@ -688,16 +688,16 @@
           </div>
           <div class="section-divider">Optional Iron / Hemolysis / TMA Markers (Refines Pattern Synthesis)</div>
           <div class="form-grid-5">
-            ${field("Serum Iron (µmol/L)", html`<input id="cbcIron" type="number" step="0.5" value="${cbc.serumIron}" data-bind="cbc:serumIron" />`, { forId: "cbcIron" })}
-            ${field("TIBC (µmol/L)", html`<input id="cbcTibc" type="number" step="0.5" value="${cbc.tibc}" data-bind="cbc:tibc" />`, { forId: "cbcTibc" })}
-            ${field("Ferritin (µg/L)", html`<input id="cbcFerritin" type="number" step="1" value="${cbc.ferritin}" data-bind="cbc:ferritin" />`, { forId: "cbcFerritin" })}
-            ${field("Vitamin B₁₂ (pmol/L)", html`<input id="cbcB12" type="number" step="1" value="${cbc.b12}" data-bind="cbc:b12" />`, { forId: "cbcB12" })}
-            ${field("Serum Folate (nmol/L)", html`<input id="cbcFolate" type="number" step="0.5" value="${cbc.folate}" data-bind="cbc:folate" />`, { forId: "cbcFolate" })}
-            ${field("LDH (U/L)", html`<input id="cbcLdh" type="number" step="1" value="${cbc.ldh}" data-bind="cbc:ldh" />`, { forId: "cbcLdh" })}
-            ${field("Haptoglobin (g/L)", html`<input id="cbcHapto" type="number" step="0.05" value="${cbc.haptoglobin}" data-bind="cbc:haptoglobin" />`, { forId: "cbcHapto" })}
-            ${field("Indirect Bilirubin (µmol/L)", html`<input id="cbcIndirectBili" type="number" step="1" value="${cbc.indirectBili}" data-bind="cbc:indirectBili" />`, { forId: "cbcIndirectBili" })}
-            ${field("Creatinine (µmol/L)", html`<input id="cbcCreatinine" type="number" step="1" value="${cbc.creatinine}" data-bind="cbc:creatinine" />`, { forId: "cbcCreatinine" })}
-            ${field("AST (U/L)", html`<input id="cbcAst" type="number" step="1" value="${cbc.ast}" data-bind="cbc:ast" />`, { forId: "cbcAst" })}
+            ${field("Serum Iron (µmol/L)", html`<input id="cbcIron" type="number" min="0" step="0.5" value="${cbc.serumIron}" data-bind="cbc:serumIron" />`, { forId: "cbcIron" })}
+            ${field("TIBC (µmol/L)", html`<input id="cbcTibc" type="number" min="0" step="0.5" value="${cbc.tibc}" data-bind="cbc:tibc" />`, { forId: "cbcTibc" })}
+            ${field("Ferritin (µg/L)", html`<input id="cbcFerritin" type="number" min="0" step="1" value="${cbc.ferritin}" data-bind="cbc:ferritin" />`, { forId: "cbcFerritin" })}
+            ${field("Vitamin B₁₂ (pmol/L)", html`<input id="cbcB12" type="number" min="0" step="1" value="${cbc.b12}" data-bind="cbc:b12" />`, { forId: "cbcB12" })}
+            ${field("Serum Folate (nmol/L)", html`<input id="cbcFolate" type="number" min="0" step="0.5" value="${cbc.folate}" data-bind="cbc:folate" />`, { forId: "cbcFolate" })}
+            ${field("LDH (U/L)", html`<input id="cbcLdh" type="number" min="0" step="1" value="${cbc.ldh}" data-bind="cbc:ldh" />`, { forId: "cbcLdh" })}
+            ${field("Haptoglobin (g/L)", html`<input id="cbcHapto" type="number" min="0" step="0.05" value="${cbc.haptoglobin}" data-bind="cbc:haptoglobin" />`, { forId: "cbcHapto" })}
+            ${field("Indirect Bilirubin (µmol/L)", html`<input id="cbcIndirectBili" type="number" min="0" step="1" value="${cbc.indirectBili}" data-bind="cbc:indirectBili" />`, { forId: "cbcIndirectBili" })}
+            ${field("Creatinine (µmol/L)", html`<input id="cbcCreatinine" type="number" min="0" step="1" value="${cbc.creatinine}" data-bind="cbc:creatinine" />`, { forId: "cbcCreatinine" })}
+            ${field("AST (U/L)", html`<input id="cbcAst" type="number" min="0" step="1" value="${cbc.ast}" data-bind="cbc:ast" />`, { forId: "cbcAst" })}
           </div>
           ${(ce.calculated.mentzerIndex !== null || ce.calculated.transferrinSat !== null || me.impressions.length > 0) ? html`
             <div class="impression-list">
@@ -758,7 +758,7 @@
           <div class="results-grid">
             <div class="result-box ${me.hemocytometer.status === "pass" ? "is-ok" : (me.hemocytometer.status === "fail" ? "is-err" : "")}">
               <span class="result-box-label">TNC Count (${me.hemocytometer.unit || bfMeta.unit})</span>
-              <span class="result-box-val">${me.hemocytometer.tncE6L !== null ? (man.hemoFluidType === "peripheral_blood" ? `${me.hemocytometer.tncE9L} ×10⁹/L` : `${me.hemocytometer.tncE6L} ×10⁶/L`) : "—"}</span>
+              <span class="result-box-val">${me.hemocytometer.tncDisplay !== null && me.hemocytometer.tncDisplay !== undefined ? `${me.hemocytometer.tncDisplay} ${me.hemocytometer.unit || bfMeta.unit}` : "—"}</span>
               <span class="result-box-sub">${me.hemocytometer.qcOk !== null ? `Side diff: ${me.hemocytometer.diffPctMean}% (${me.hemocytometer.qcOk ? "QC PASS" : "QC FAIL — Repeat"})` : "Top-and-Left boundary rule."}</span>
             </div>
             ${me.hemocytometer.rbcE6L !== null ? html`
@@ -773,7 +773,7 @@
                 <span class="result-box-val">${me.hemocytometer.correctedCsfWbc} ×10⁶/L</span>
                 <span class="result-box-sub">Using RBC ${me.hemocytometer.rbcE6L} ×10⁶/L &amp; CBC ratio.${me.hemocytometer.rbcQcOk === false ? " RBC chamber QC failed — verify before clinical use." : ""}</span>
               </div>` : ""}
-            ${(me.hemocytometer.bfInterpretation || me.hemocytometer.appearanceNote) ? html`
+            ${(me.hemocytometer.bfInterpretation || me.hemocytometer.appearanceNote || me.hemocytometer.crystalNote) ? html`
               <div class="result-box">
                 <span class="result-box-label">Body Fluid Interpretation</span>
                 <span class="result-box-sub">${[me.hemocytometer.bfInterpretation, me.hemocytometer.appearanceNote, me.hemocytometer.crystalNote].filter(Boolean).join(" ")}</span>
@@ -827,7 +827,7 @@
               <div class="results-grid">
                 <div class="result-box ${me.pcv.status === "pass" ? "is-ok" : (me.pcv.status === "invalid" ? "is-err" : (me.pcv.status === "fail" ? "is-warn" : ""))}">
                   <span class="result-box-label">Manual PCV</span>
-                  <span class="result-box-val">${me.pcv.mean !== null ? `${me.pcv.mean.toFixed(3)} L/L` : "—"}</span>
+                  <span class="result-box-val">${me.pcv.status === "invalid" ? "INVALID" : (me.pcv.mean !== null ? `${me.pcv.mean.toFixed(3)} L/L` : "—")}</span>
                   <span class="result-box-sub">${me.pcv.diff !== null ? `Diff ${me.pcv.diff.toFixed(3)} (${me.pcv.status.toUpperCase()})` : "Duplicate tolerance ≤0.01 L/L."}</span>
                 </div>
                 <div class="result-box ${me.esr.status === "high" ? "is-warn" : (me.esr.status === "normal" ? "is-ok" : "")}">

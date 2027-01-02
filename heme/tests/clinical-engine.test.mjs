@@ -393,5 +393,85 @@ test("Round 1 regressions: getSetting coercion, tube/context/Hct parity, frozen 
   assert.equal(nbPreg.hemostasisEval.flags.fib, "OK");
 });
 
+test("Round 2 regressions: markers, parasitemia, blast-equivalents, QC-gated synthesis, manual/fluid safety & exports", () => {
+  const negMarkers = CE.evaluateCase(makeCase({
+    cbc: { hb: "95", mcv: "72", ferritin: "-5", b12: "-10", ldh: "-1", haptoglobin: "-0.2", indirectBili: "-5", creatinine: "-10", ast: "-5" },
+  }), LIBRARY, DEFAULTS);
+  assert.ok(negMarkers.cbcEval.issues.filter((i) => i.location === "Input Range").length >= 7);
+  assert.ok(!negMarkers.morphEval.impressions.some((i) => i.title.includes("Hemolysis") || i.title.includes("Vitamin B₁₂")));
+
+  const qcFailRetCase = makeCase({
+    cbc: { hb: "90", mcv: "90", rbc: "3.0", hct: "0.31" },
+    manual: { reticSlide1: "40", reticSlide2: "0", reticRbcsPerSlide: "500" },
+  });
+  const qcFailRetEv = CE.evaluateCase(qcFailRetCase, LIBRARY, DEFAULTS);
+  assert.equal(qcFailRetEv.manualEval.retic.qcOk, false);
+  assert.ok(!qcFailRetEv.morphEval.impressions.some((i) => i.title.includes("Hemolytic")));
+  assert.match(qcFailRetEv.manualEval.retic.interpretation, /Held/);
+  assert.match(Storage.buildClinicalSummaryText(qcFailRetCase, qcFailRetEv), /Manual Retic:.*QC Fail/);
+
+  const badPrewarm = CE.evaluateCase(makeCase({
+    cbc: { hb: "95", mcv: "112", mchc: "420", rdw: "14" },
+    morphology: { agglutination: true, prewarmResolved: true },
+  }), LIBRARY, DEFAULTS);
+  assert.ok(badPrewarm.morphEval.issues.some((i) => i.severity === "ERROR" && i.location === "Cold Agglutinin"));
+  assert.ok(badPrewarm.morphEval.impressions.some((i) => i.title.includes("Classification Held")));
+
+  const blastEq = CE.evaluateCase(makeCase({
+    cbc: { wbc: "10" },
+    morphology: { diffCounts: { segs: "80", blasts: "10", promyelos: "10" } },
+  }), LIBRARY, DEFAULTS);
+  assert.ok(blastEq.morphEval.criticals.some((c) => c.includes("Blast-equivalents")));
+  const prom10 = CE.evaluateCase(makeCase({
+    cbc: { wbc: "10" },
+    morphology: { diffCounts: { segs: "90", promyelos: "10" } },
+  }), LIBRARY, DEFAULTS);
+  assert.ok(prom10.morphEval.issues.some((i) => i.location === "Circulating Promyelocytes"));
+
+  const clumpedPlt = CE.evaluateCase(makeCase({
+    specimen: { edtaClumpsSeen: true },
+    cbc: { plt: "42" },
+    morphology: { pltEstTotal: "30", pltEstFields: "10" },
+  }), LIBRARY, DEFAULTS);
+  assert.equal(clumpedPlt.morphEval.pltEstimate.status, "invalid");
+
+  const negDiffCase = makeCase({ cbc: { wbc: "10" }, morphology: { diffCounts: { segs: "10", lymphs: "-5" } } });
+  const negDiffEv = CE.evaluateCase(negDiffCase, LIBRARY, DEFAULTS);
+  assert.equal(negDiffEv.morphEval.diffInvalid, true);
+  assert.equal(negDiffEv.morphEval.diffRows.find((r) => r.key === "segs").pct, 0);
+  assert.match(Storage.buildClinicalSummaryText(negDiffCase, negDiffEv), /Diff: HELD/);
+
+  const icshLow = CE.evaluateCase(makeCase({
+    cbc: { plt: "80" },
+    morphology: { poikilocytes: { schistocyte: "0.5" } },
+  }), LIBRARY, { ...DEFAULTS, poikGradingStandard: "icsh" });
+  assert.equal(icshLow.morphEval.hasSchistocytes, false);
+  assert.ok(icshLow.morphEval.issues.some((i) => i.severity === "WARNING" && i.location === "Schistocytes"));
+
+  const orphanSp = CE.evaluateCase(makeCase({ morphology: { parasitesSeen: false, parasiteSpecies: "Babesia" } }), LIBRARY, DEFAULTS);
+  assert.ok(orphanSp.morphEval.issues.some((i) => i.location === "Parasites"));
+  const babHigh = CE.evaluateCase(makeCase({ morphology: { parasitesSeen: true, parasiteSpecies: "Babesia", parasiteInfectedRbcs: "60", parasiteTotalRbcs: "1000" } }), LIBRARY, DEFAULTS);
+  assert.ok(babHigh.morphEval.criticals.some((c) => c.includes("Babesia")));
+
+  const badFluid = CE.evaluateCase(makeCase({ manual: { hemoFluidType: "pleural", hemoDilution: "10", hemoSide1: "10", hemoSide2: "10" } }), LIBRARY, DEFAULTS);
+  assert.ok(badFluid.manualEval.issues.some((i) => i.location === "Hemocytometer Fluid"));
+  const badRbcCsf = CE.evaluateCase(makeCase({
+    manual: { hemoFluidType: "csf", hemoDilution: "1", hemoSide1: "18", hemoSide2: "18", hemoRbcSide1: "0", hemoRbcSide2: "9000", hemoRbcDilution: "1", hemoRbcSquares: "9", hemoRbcSquareType: "large", bfBloodWbc: "10", bfBloodRbc: "5" },
+  }), LIBRARY, DEFAULTS);
+  assert.equal(badRbcCsf.manualEval.hemocytometer.correctedCsfWbc, null);
+
+  const csfAbn = CE.evaluateCase(makeCase({ manual: { hemoFluidType: "csf", bfDiff: { abnormal: "5", lymph: "95" } } }), LIBRARY, DEFAULTS);
+  assert.ok(csfAbn.hrTriggers.some((t) => t.includes("abnormal/malignant")));
+  const oorPcvCase = makeCase({ manual: { pcvTube1: "1.5", pcvTube2: "1.5" } });
+  const oorPcvEv = CE.evaluateCase(oorPcvCase, LIBRARY, DEFAULTS);
+  assert.equal(oorPcvEv.manualEval.pcv.status, "invalid");
+  assert.match(Storage.buildClinicalSummaryText(oorPcvCase, oorPcvEv), /Manual PCV: INVALID/);
+
+  assert.ok(CE.evaluateCase(makeCase({ manual: { esrMmHr: "250" } }), LIBRARY, DEFAULTS).manualEval.issues.some((i) => i.location === "ESR Input"));
+  assert.ok(CE.evaluateCase(makeCase({ specimen: { storageTemp: "frozen" }, manual: { esrMmHr: "10" } }), LIBRARY, DEFAULTS).manualEval.issues.some((i) => i.location === "ESR Stability"));
+  assert.ok(!CE.evaluateCase(makeCase({ specimen: { storageTemp: "4C" }, manual: { esrMmHr: "10", esrHoursSinceDraw: "6" } }), LIBRARY, DEFAULTS).manualEval.issues.some((i) => i.location === "ESR Stability"));
+  assert.equal(CE.evaluateCase(makeCase({ patient: { populationProfile: "elderly" }, manual: { esrMmHr: "18", esrSex: "male" } }), LIBRARY, DEFAULTS).manualEval.esr.limit, 20);
+});
+
 
 
