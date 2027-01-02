@@ -472,27 +472,37 @@
   /* GLOBAL DELEGATED LISTENERS */
   function bindGlobalEvents() {
     const menuBtn = $("workbenchMenuBtn");
-    const menuPanel = $("workbenchMenuPanel");
-    const isWorkbenchMenuOpen = () => Boolean(menuPanel && !menuPanel.hidden);
-    const setWorkbenchMenuOpen = (open, { restoreFocus = false } = {}) => {
-      if (!menuBtn || !menuPanel) return;
-      menuPanel.hidden = !open;
-      menuBtn.setAttribute("aria-expanded", String(open));
-      if (!open && restoreFocus) menuBtn.focus();
+    const drawer = $("workbenchDrawer");
+    const drawerBackdrop = $("workbenchDrawerBackdrop");
+    const drawerCloseBtn = $("workbenchDrawerCloseBtn");
+    const isWorkbenchDrawerOpen = () => Boolean(drawer?.classList.contains("open"));
+    const setWorkbenchDrawerOpen = (open, { restoreFocus = false } = {}) => {
+      if (!menuBtn || !drawer || !drawerBackdrop) return;
+      const next = Boolean(open);
+      drawer.classList.toggle("open", next);
+      drawerBackdrop.classList.toggle("open", next);
+      drawer.setAttribute("aria-hidden", String(!next));
+      drawerBackdrop.setAttribute("aria-hidden", String(!next));
+      drawer.inert = !next;
+      menuBtn.setAttribute("aria-expanded", String(next));
+      document.body.classList.toggle("drawer-open", next);
+      if (next) {
+        drawer.getBoundingClientRect();
+        drawerCloseBtn?.focus({ preventScroll: true });
+      } else if (restoreFocus) menuBtn.focus({ preventScroll: true });
     };
-    menuBtn?.addEventListener("click", (e) => {
-      e.stopPropagation();
-      setWorkbenchMenuOpen(!isWorkbenchMenuOpen());
-    });
-    menuPanel?.addEventListener("click", (e) => {
+    menuBtn?.addEventListener("click", () => setWorkbenchDrawerOpen(!isWorkbenchDrawerOpen()));
+    drawerCloseBtn?.addEventListener("click", () => setWorkbenchDrawerOpen(false, { restoreFocus: true }));
+    drawerBackdrop?.addEventListener("click", () => setWorkbenchDrawerOpen(false, { restoreFocus: true }));
+    drawer?.addEventListener("click", (e) => {
       const currentLink = e.target.closest('a[aria-current="page"]');
       if (currentLink) {
         e.preventDefault();
-        setWorkbenchMenuOpen(false, { restoreFocus: true });
+        setWorkbenchDrawerOpen(false, { restoreFocus: true });
       }
     });
 
-    $$(".nav-tab").forEach(btn => { btn.addEventListener("click", () => { setWorkbenchMenuOpen(false); UI.switchTab(btn.dataset.tab); }); });
+    $$(".nav-tab").forEach(btn => { btn.addEventListener("click", () => UI.switchTab(btn.dataset.tab)); });
 
     const cancelConfirm = () => { const cb = Store.ui.confirmCancelCallback; Store.ui.confirmCallback = null; Store.ui.confirmCancelCallback = null; cb?.(); };
     const closeModal = id => { UI.closeModal(id); if (id === "confirmModal") cancelConfirm(); };
@@ -521,7 +531,6 @@
     });
 
     document.addEventListener("click", e => {
-      if (isWorkbenchMenuOpen() && !e.target.closest("#workbenchMenu")) setWorkbenchMenuOpen(false);
       const valItem = e.target.closest("[data-val-idx]");
       if (valItem) { const iss = Store.ui.renderedValidationIssues?.[Number(valItem.dataset.valIdx)]; if (iss) UI.jumpToValidationIssue(iss); return; }
       if (Store.ui.stickyValidationOpen && !e.target.closest("#stickyValidationStrip")) UI.setStickyValidationExpanded(false);
@@ -556,7 +565,7 @@
         }
         return;
       }
-      if (e.key === "Escape" && isWorkbenchMenuOpen()) { e.preventDefault(); setWorkbenchMenuOpen(false, { restoreFocus: true }); return; }
+      if (e.key === "Escape" && isWorkbenchDrawerOpen()) { e.preventDefault(); setWorkbenchDrawerOpen(false, { restoreFocus: true }); return; }
       if (e.key === "Escape" && Store.ui.stickyValidationOpen) { e.preventDefault(); UI.setStickyValidationExpanded(false); return; }
       const valItem = e.target.closest?.("[data-val-idx]");
       if (valItem && (e.key === "Enter" || e.key === " ")) {
