@@ -1,0 +1,31 @@
+# Table,RI-CBC-AC
+# Name,CBC & Differential — Adult Combined (BCIT Default)
+# Category,CBC & Differential
+# Population,adult_combined
+# UnitSystem,Canadian SI
+# Edition,BCIT MLS 2300/3300 & Rodak's 7th ed.
+code,name,unit,refLow,refHigh,critLow,critHigh,deltaRule,notes
+WBC,White Blood Cell Count,×10⁹/L,4.0,11.0,1.0,50.0,,Adult combined RI; slide reflex <2.0 or >25.0
+RBC,Red Blood Cell Count,×10¹²/L,4.0,5.8,,,,Adult combined RI
+HB,Hemoglobin,g/L,120,180,60,240,-20 g/L/24h,BCIT MLSC 2300 combined adult RI (default)
+HCT,Hematocrit (PCV),L/L,0.36,0.54,0.18,0.65,,Rule of Three check: Hb × 0.003 ± 0.03 L/L
+MCV,Mean Corpuscular Volume,fL,80,100,,,,Microcytic <80; Normocytic 80–100; Macrocytic >100
+MCH,Mean Corpuscular Hemoglobin,pg,27,33,,,,Average weight of Hb per RBC
+MCHC,Mean Corpuscular Hb Conc.,g/L,320,360,,,,>360: spherocytes vs interference; >380: cold agglutinins/error
+RDW,Red Cell Distribution Width,%,11.5,14.5,,,,14.6–25%: anisocytosis; >25%: dimorphic population
+PLT,Platelet Count,×10⁹/L,150,450,30,1000,-50%/24h,Critical <30 or ≥50% 24h drop; first-time <100 → HR
+MPV,Mean Platelet Volume,fL,7.0,12.0,,,,High suggests large/reticulated platelets
+RET_PCT,Reticulocytes (Relative),%,0.5,2.5,,,,Supravital stain (New Methylene Blue) ≤24h
+RET_ABS,Reticulocytes (Absolute),×10⁹/L,20,115,,,,Retic% × RBC (×10¹²/L) × 10
+NRBC_ABS,Nucleated RBCs (Absolute),×10⁹/L,0,0.1,,,,Correct TNC if ≥5 nRBCs / 100 WBCs on PBF
+SEGS_PCT,Segmented Neutrophils (%),%,50,70,,,,Mature granulocytes
+SEGS_ABS,Segmented Neutrophils (Abs),×10⁹/L,1.8,7.4,0.5,,,ANC <0.5 severe neutropenia
+BANDS_PCT,Band Neutrophils (%),%,0,5,,,,Elevated indicates left shift (grouped w/ segs in some adult labs)
+LYMPHS_PCT,Lymphocytes (%),%,18,42,,,,Small resting lymphocytes
+LYMPHS_ABS,Lymphocytes (Abs),×10⁹/L,0.6,4.4,,,,>5.0 persistent absolute lymphocytosis → CLL workup
+MONOS_PCT,Monocytes (%),%,2,11,,,,Largest mature PB leukocyte
+MONOS_ABS,Monocytes (Abs),×10⁹/L,0.1,1.2,,,,Elevated in chronic inflammation or CMML
+EOS_PCT,Eosinophils (%),%,1,3,,,,Bi-lobed orange-red granules
+EOS_ABS,Eosinophils (Abs),×10⁹/L,0,0.3,,,,Allergy or parasitic infection
+BASOS_PCT,Basophils (%),%,0,2,,,,Water-soluble blue-black granules
+BASOS_ABS,Basophils (Abs),×10⁹/L,0,0.2,,,,Basophilia suggests MPN (esp. CML)

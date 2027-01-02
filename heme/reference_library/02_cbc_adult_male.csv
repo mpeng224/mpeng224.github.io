@@ -1,0 +1,27 @@
+# Table,RI-CBC-M
+# Name,CBC & Differential — Adult Male
+# Category,CBC & Differential
+# Population,adult_male
+# UnitSystem,Canadian SI
+# Edition,BCIT MLS 2300/3300 & Rodak's 7th ed.
+code,name,unit,refLow,refHigh,critLow,critHigh,deltaRule,notes
+WBC,White Blood Cell Count,×10⁹/L,4.0,11.0,1.0,50.0,,Adult male RI
+RBC,Red Blood Cell Count,×10¹²/L,4.5,5.9,,,,BCIT sex-specific male interval
+HB,Hemoglobin,g/L,130,170,60,240,-20 g/L/24h,BCIT Lecture 9 male RI (130–170 g/L)
+HCT,Hematocrit (PCV),L/L,0.40,0.52,0.18,0.65,,Adult male PCV
+MCV,Mean Corpuscular Volume,fL,80,100,,,,Normocytic range
+MCH,Mean Corpuscular Hemoglobin,pg,27,33,,,,Average Hb mass per RBC
+MCHC,Mean Corpuscular Hb Conc.,g/L,320,360,,,,>360 requires spherocyte vs interference review
+RDW,Red Cell Distribution Width,%,11.5,14.5,,,,Size variability (CV%)
+PLT,Platelet Count,×10⁹/L,150,450,30,1000,-50%/24h,Critical <30 or ≥50% 24h drop
+MPV,Mean Platelet Volume,fL,7.0,12.0,,,,Mean platelet size
+RET_PCT,Reticulocytes (Relative),%,0.5,2.5,,,,Marrow response indicator
+RET_ABS,Reticulocytes (Absolute),×10⁹/L,20,115,,,,Preferred over % in anemia
+NRBC_ABS,Nucleated RBCs (Absolute),×10⁹/L,0,0.1,,,,Correct TNC if ≥5 nRBCs / 100 WBCs
+ESR_LT50,Westergren ESR (<50 yr),mm/h,0,15,,,,Read at exactly 60 minutes (≤4h stability)
+ESR_GE50,Westergren ESR (≥50 yr),mm/h,0,20,,,,Normal ESR does not rule out giant cell arteritis
+SEGS_ABS,Segmented Neutrophils (Abs),×10⁹/L,1.8,7.4,0.5,,,ANC <0.5 critical neutropenia
+LYMPHS_ABS,Lymphocytes (Abs),×10⁹/L,0.6,4.4,,,,Adult male
+MONOS_ABS,Monocytes (Abs),×10⁹/L,0.1,1.2,,,,Adult male
+EOS_ABS,Eosinophils (Abs),×10⁹/L,0,0.3,,,,Adult male
+BASOS_ABS,Basophils (Abs),×10⁹/L,0,0.2,,,,Adult male

@@ -1,0 +1,17 @@
+# Table,RI-BF-MAN
+# Name,Body Fluids & Manual Hematology QC Limits
+# Category,Body Fluids & Manual
+# Population,all
+# UnitSystem,Canadian SI
+# Edition,BCIT MLS 2300/3300 & Rodak's 7th ed.
+code,name,unit,refLow,refHigh,critLow,critHigh,deltaRule,notes
+CSF_WBC,CSF Leukocyte (TNC) Count,×10⁶/L,0,5,,10,,Neonates up to 30 ×10⁶/L; 5-part cytospin differential
+CSF_RBC,CSF Erythrocyte Count,×10⁶/L,0,0,,,,Correct WBC for traumatic tap using peripheral blood ratio
+SER_WBC,Serous Fluid WBC (Pleural/Peritoneal/Pericardial),×10⁶/L,0,1000,,,,2-part diff (PMN vs mononuclear); >1000 suggests exudate/infection
+SYN_WBC,Synovial Fluid WBC,×10⁶/L,0,200,,,,200–2000 non-inflam; 2000–50000 inflam; >50000 septic
+HEMO_QC,Hemocytometer Side-to-Side Tolerance,%,0,10,,,,Clean recharge and repeat if difference >10%
+RET_QC,Manual Reticulocyte Slide-to-Slide Tolerance,%,0,25,,,,500 RBCs per slide (1000 total); repeat if diff >25%
+PCV_QC,Microhematocrit Duplicate Tolerance,L/L,0,0.01,,,,Read at CD interface excluding buffy coat; pink plasma = invalid
+ESR_STAB,Manual ESR Specimen Stability,h,0,4,,,,Aging RBCs swell and settle slower (falsely low)
+PBF_EST,PBF Estimate vs Analyzer Tolerance,%,0,25,,,,Compare WBC estimate to uncorrected analyzer WBC
+CIT_MULT,Citrate Recollect PLT Factor,factor,1.1,1.1,,,,Multiply citrate PLT × 1.1; do NOT use citrate smear for RBC/WBC diff

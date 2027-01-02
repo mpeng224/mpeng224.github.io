@@ -1,0 +1,20 @@
+# Table,RI-CBC-PE
+# Name,CBC — Pregnancy (3rd Tri) & Elderly (>65 y)
+# Category,Special Populations
+# Population,pregnancy_3rd
+# UnitSystem,Canadian SI
+# Edition,BCIT MLS 2300/3300 Lecture 17 & 35
+code,name,unit,refLow,refHigh,critLow,critHigh,deltaRule,notes
+WBC,White Blood Cell Count (Pregnancy),×10⁹/L,6.0,16.0,1.5,50.0,,Physiologic neutrophilic leukocytosis in pregnancy
+RBC,Red Blood Cell Count (Pregnancy),×10¹²/L,3.5,4.9,,,,Plasma volume +40–60% exceeds RBC mass +20–50%
+HB,Hemoglobin (Pregnancy 3rd Tri),g/L,105,140,60,200,-20 g/L/24h,Dilutional anemia after 32 wk; IDA is #1 true anemia
+HCT,Hematocrit (Pregnancy 3rd Tri),L/L,0.32,0.42,0.18,0.60,,Lower dilutional floor
+MCV,Mean Corpuscular Volume (Pregnancy),fL,80,100,,,,Microcytosis suggests IDA or thalassemia
+MCH,Mean Corpuscular Hemoglobin (Pregnancy),pg,27,33,,,,Normochromic in physiologic hemodilution
+MCHC,Mean Corpuscular Hb Conc. (Pregnancy),g/L,320,360,,,,Normochromic in physiologic hemodilution
+RDW,Red Cell Distribution Width (Pregnancy),%,11.5,14.5,,,,Rising RDW suggests evolving IDA/B12/folate
+PLT,Platelet Count (Pregnancy),×10⁹/L,130,400,30,1000,-50%/24h,Mild gestational thrombocytopenia possible; check HELLP if <100
+FIB_PREG,Fibrinogen (Pregnancy 3rd Tri),g/L,3.5,6.5,1.5,,,Normal non-pregnant fibrinogen (2.0–4.0) can reflect early DIC in OB
+ELD_HB,Hemoglobin (Elderly >65 y),g/L,115,165,60,220,-20 g/L/24h,Slow ~10 g/L decline per decade (60–80 y); anemia is NEVER normal aging
+ELD_WBC,WBC (Elderly >65 y),×10⁹/L,3.8,10.5,1.0,50.0,,Declining marrow reserve; watch CLL/MDS/AML
+ELD_PLT,PLT (Elderly >65 y),×10⁹/L,140,420,30,1000,-50%/24h,Slight count drop with platelet hyperactivity

@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hematology &amp; Hemostasis Workbench</title>
+  <link rel="icon" type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23dc2626'/%3E%3Cstop offset='100%25' stop-color='%23991b1b'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='36' height='36' rx='9' fill='url(%23g)'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23ffffff' font-family='system-ui,sans-serif' font-weight='800' font-size='10.5'%3EHeme%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <button type="button" class="workbench-menu-btn" id="workbenchMenuBtn" aria-label="Open navigation menu" aria-haspopup="dialog" aria-expanded="false" aria-controls="workbenchDrawer">
+        <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <line x1="3" y1="5" x2="17" y2="5"></line>
+          <line x1="3" y1="10" x2="17" y2="10"></line>
+          <line x1="3" y1="15" x2="17" y2="15"></line>
+        </svg>
+      </button>
+      <div class="brand-icon">Heme</div>
+      <div>
+        <div class="brand-title" data-app-title>Hematology &amp; Hemostasis Workbench</div>
+        <div class="brand-sub">v<span data-app-version></span></div>
+      </div>
+    </div>
+    <nav class="nav-tabs" aria-label="Main Navigation">
+      <button type="button" class="nav-tab active" data-tab="cbc">Specimen &amp; CBC</button>
+      <button type="button" class="nav-tab" data-tab="morphology">PBF &amp; Differential<span id="morphNavBadge" class="nav-dot hidden" title=""></span></button>
+      <button type="button" class="nav-tab" data-tab="manual">Manual &amp; Body Fluids<span id="manualNavBadge" class="nav-dot hidden" title=""></span></button>
+      <button type="button" class="nav-tab" data-tab="hemostasis">Hemostasis &amp; Coag<span id="hemoNavBadge" class="nav-dot hidden" title=""></span></button>
+      <button type="button" class="nav-tab" data-tab="settings">Settings<span id="settingsNavBadge" class="nav-dot hidden" title=""></span></button>
+    </nav>
+  </header>
+
+  <div id="workbenchDrawerBackdrop" class="workbench-drawer-backdrop no-print" aria-hidden="true"></div>
+  <aside id="workbenchDrawer" class="workbench-drawer no-print" role="dialog" aria-modal="true" aria-label="Workbench navigation" aria-hidden="true" inert>
+    <div class="workbench-drawer-header">
+      <span class="workbench-drawer-title">Workbenches</span>
+      <button type="button" class="workbench-drawer-close" id="workbenchDrawerCloseBtn" aria-label="Close navigation menu">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <line x1="4" y1="4" x2="16" y2="16"></line>
+          <line x1="16" y1="4" x2="4" y2="16"></line>
+        </svg>
+      </button>
+    </div>
+    <nav class="workbench-drawer-body" aria-label="Workbenches">
+      <a class="workbench-drawer-item is-current" href="../heme/" aria-current="page">
+        <span class="workbench-drawer-badge is-heme" aria-hidden="true">Heme</span>
+        <span class="workbench-drawer-text">
+          <span class="workbench-drawer-name">Hematology &amp; Hemostasis Workbench</span>
+          <span class="workbench-drawer-sub">CBC, PBF, Manual &amp; Coag</span>
+        </span>
+      </a>
+      <a class="workbench-drawer-item" href="../micro/">
+        <span class="workbench-drawer-badge is-micro" aria-hidden="true">Micro</span>
+        <span class="workbench-drawer-text">
+          <span class="workbench-drawer-name">Microbiology Workbench</span>
+          <span class="workbench-drawer-sub">Culture, ID, AST &amp; MDRO</span>
+        </span>
+      </a>
+      <a class="workbench-drawer-item" href="../tm/">
+        <span class="workbench-drawer-badge" aria-hidden="true">TM</span>
+        <span class="workbench-drawer-text">
+          <span class="workbench-drawer-name">Transfusion Medicine Workbench</span>
+          <span class="workbench-drawer-sub">Type &amp; Screen, Panel, XM &amp; DAT</span>
+        </span>
+      </a>
+    </nav>
+  </aside>
+
+  <aside id="patientSummaryBar" class="patient-summary-bar no-print"
+    aria-label="Active Patient Demographics and Data Validation Summary" aria-hidden="true"></aside>
+
+  <main id="appMain" class="main-container">
+    <section id="tab-cbc" class="tab-view active"></section>
+    <section id="tab-morphology" class="tab-view"></section>
+    <section id="tab-manual" class="tab-view"></section>
+    <section id="tab-hemostasis" class="tab-view"></section>
+    <section id="tab-settings" class="tab-view"></section>
+  </main>
+
+  <input type="file" id="fileImportCase" accept=".json" class="hidden" />
+  <input type="file" id="fileImportTable" accept=".csv" class="hidden" />
+
+  <div class="modal-backdrop" id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <span id="confirmTitle">Confirm Action</span>
+        <button type="button" class="btn btn-sm" data-close-modal="confirmModal" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body"><p id="confirmMessage" style="margin:0; font-size:13.5px; white-space:pre-line;"></p></div>
+      <div class="modal-footer">
+        <button type="button" class="btn" id="btnConfirmCancel">Cancel</button>
+        <button type="button" class="btn btn-danger" id="btnConfirmProceed">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="caseDropOverlay" class="case-drop-overlay hidden no-print" aria-hidden="true">
+    <div class="case-drop-card">
+      <div class="case-drop-title">Drop Case JSON to Import</div>
+      <div class="case-drop-sub">Release a workbench <code>.json</code> case file anywhere to load it</div>
+    </div>
+  </div>
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <script src="reference_library/library_bundle.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/clinical-engine.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/events.js"></script>
+</body>
+
+</html>

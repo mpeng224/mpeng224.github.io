@@ -1,0 +1,25 @@
+# Table,RI-COAG
+# Name,Hemostasis & Coagulation Screening / Assays
+# Category,Coagulation
+# Population,all
+# UnitSystem,Canadian SI
+# Edition,BCIT MLS 2300/3300 & CLSI H21
+code,name,unit,refLow,refHigh,critLow,critHigh,deltaRule,notes
+PT,Prothrombin Time (PT),s,10.5,13.5,,35.0,,Extrinsic & common (VII X V II I); ≤24h RT stability
+INR,International Normalized Ratio,ratio,0.8,1.2,,5.0,,Warfarin target typically 2.0–3.0; critical ≥5.0
+APTT,Activated Partial Thromboplastin Time,s,25.0,35.0,,100.0,,Intrinsic & common (XII XI IX VIII X V II I); ≤4h RT (≤1h UFH)
+TT,Thrombin Time (TT),s,14.0,20.0,,45.0,,Prolonged by heparin DTI hypofibrinogenemia dysfibrinogenemia FDP
+RT,Reptilase Time,s,14.0,21.0,,,,Normal in heparin/DTI; prolonged in low/dysfunctional fibrinogen
+FIB,Fibrinogen (Clauss),g/L,2.0,4.0,1.0,8.0,,Critical <1.0 g/L (high spontaneous bleed risk)
+DDIMER,D-Dimer,mg/L FEU,0,0.50,,,,Cross-linked fibrin breakdown (D=D); rule out VTE/DIC
+ANTIXA_UFH,Anti-Xa (UFH Therapeutic),IU/mL,0.30,0.70,,1.00,,Unfractionated heparin monitoring
+ANTIXA_LMWH,Anti-Xa (LMWH Peak Therapeutic),IU/mL,0.50,1.00,,1.50,,4h post-dose peak
+FVIII,Factor VIII Activity,IU/mL,0.50,1.50,0.01,,,<0.01 severe Hemophilia A; vWF protects FVIII
+FIX,Factor IX Activity,IU/mL,0.50,1.50,0.01,,,<0.01 severe Hemophilia B
+FXI,Factor XI Activity,IU/mL,0.50,1.50,,,,Hemophilia C
+FVII,Factor VII Activity,IU/mL,0.50,1.50,,,,Shortest t½ (~4–6 h); earliest drop in liver failure/Vit K def
+FX,Factor X Activity,IU/mL,0.50,1.50,,,,Common pathway; Vitamin K-dependent
+FV,Factor V Activity,IU/mL,0.50,1.50,,,,Labile cofactor; normal in pure Vit K def; ↓ in liver disease
+FII,Factor II (Prothrombin) Activity,IU/mL,0.50,1.50,,,,Vitamin K-dependent common pathway
+VWF_AG,vWF Antigen,IU/mL,0.50,1.50,,,,Carries FVIII and mediates GPIb adhesion
+ADAMTS13,ADAMTS-13 Activity,%,50,150,10,,,<10% confirms TTP

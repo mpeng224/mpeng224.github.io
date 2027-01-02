@@ -1,0 +1,85 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "formatter": {
+    "enabled": false
+  },
+  "assist": {
+    "enabled": false
+  },
+  "files": {
+    "includes": [
+      "**",
+      "!!**/node_modules",
+      "!!reference_library/library_bundle.js"
+    ]
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "correctness": {
+        "noUndeclaredVariables": "error",
+        "noUnusedVariables": "error"
+      },
+      "suspicious": {
+        "noDoubleEquals": "error",
+        "noVar": "error"
+      }
+    }
+  },
+  "css": {
+    "linter": {
+      "enabled": true
+    }
+  },
+  "html": {
+    "experimentalFullSupportEnabled": true,
+    "linter": {
+      "enabled": true
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["**/*.css"],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noImportantStyles": "off"
+          },
+          "style": {
+            "noDescendingSpecificity": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["js/*.js"],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "useArrowFunction": "off"
+          },
+          "suspicious": {
+            "noAssignInExpressions": "off",
+            "noRedundantUseStrict": "off"
+          },
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "process": "Browser scripts must not depend on Node.js globals.",
+                  "require": "Browser scripts must not depend on Node.js globals.",
+                  "module": "Browser scripts must not depend on Node.js globals.",
+                  "__dirname": "Browser scripts must not depend on Node.js globals.",
+                  "__filename": "Browser scripts must not depend on Node.js globals.",
+                  "Buffer": "Browser scripts must not depend on Node.js globals."
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

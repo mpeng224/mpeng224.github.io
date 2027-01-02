@@ -1,0 +1,22 @@
+# Table,RI-CBC-NP
+# Name,CBC — Newborn (0–30 d) & Pediatric (1 mo–18 y)
+# Category,CBC & Differential
+# Population,newborn
+# UnitSystem,Canadian SI
+# Edition,BCIT MLS 2300/3300 Lecture 17 & 35
+code,name,unit,refLow,refHigh,critLow,critHigh,deltaRule,notes
+WBC,White Blood Cell Count (Newborn),×10⁹/L,9.0,30.0,2.0,50.0,,Physiologic leukocytosis with left shift in 0–30 d
+RBC,Red Blood Cell Count (Newborn),×10¹²/L,4.1,6.1,,,,Late-term relative fetal hypoxia drives EPO
+HB,Hemoglobin (Newborn),g/L,150,240,80,250,,BCIT Lecture 9 newborn RI (150–240 g/L)
+HCT,Hematocrit (Newborn),L/L,0.45,0.68,0.24,0.72,,Hct >0.55 requires citrate adjustment for coag tubes
+MCV,Mean Corpuscular Volume (Newborn),fL,100,129,,,,Macrocytic at birth (100–129 fL; declines to ~90 fL by 4 mo)
+MCH,Mean Corpuscular Hemoglobin (Newborn),pg,31,37,,,,Slightly higher with high MCV
+MCHC,Mean Corpuscular Hb Conc. (Newborn),g/L,320,360,,,,Same as adult
+RDW,Red Cell Distribution Width (Newborn),%,14.0,18.0,,,,Elevated from high reticulocytes & polychromasia
+PLT,Platelet Count (Newborn),×10⁹/L,150,450,30,1000,-50%/24h,Same adult threshold range
+RET_PCT,Reticulocytes (Newborn 0–3 d),%,4.0,6.0,,,,Drops toward ~0.8% by days 4–7
+NRBC_ABS,Nucleated RBCs (Newborn),×10⁹/L,0,2.0,,,,Rare nRBCs expected days 1–3; persistent >7 d suggests infection
+PED_WBC,WBC (Pediatric 1 mo–18 y),×10⁹/L,5.0,15.5,1.0,50.0,,Hematogones (baby lymphs) peak ~60% at 4–6 mo
+PED_HB,Hemoglobin (Pediatric 1 mo–18 y),g/L,105,155,60,220,,Physiologic nadir ~110 g/L at 4–8 wk
+PED_HCT,Hematocrit (Pediatric 1 mo–18 y),L/L,0.32,0.46,0.18,0.60,,Age-dependent transition to adult values
+PED_MCV,MCV (Pediatric 1 mo–18 y),fL,74,95,,,,Lower physiologic floor in early childhood
