@@ -266,31 +266,37 @@
 
   function bindGlobalEvents() {
     const menuBtn = $("workbenchMenuBtn");
-    const menuPanel = $("workbenchMenuPanel");
-    const isWorkbenchMenuOpen = () => Boolean(menuPanel && !menuPanel.hidden);
-    const setWorkbenchMenuOpen = (open, { restoreFocus = false } = {}) => {
-      if (!menuBtn || !menuPanel) return;
-      menuPanel.hidden = !open;
-      menuBtn.setAttribute("aria-expanded", String(open));
-      if (!open && restoreFocus) menuBtn.focus();
+    const drawer = $("workbenchDrawer");
+    const drawerBackdrop = $("workbenchDrawerBackdrop");
+    const drawerCloseBtn = $("workbenchDrawerCloseBtn");
+    const isWorkbenchDrawerOpen = () => Boolean(drawer?.classList.contains("open"));
+    const setWorkbenchDrawerOpen = (open, { restoreFocus = false } = {}) => {
+      if (!menuBtn || !drawer || !drawerBackdrop) return;
+      const next = Boolean(open);
+      drawer.classList.toggle("open", next);
+      drawerBackdrop.classList.toggle("open", next);
+      drawer.setAttribute("aria-hidden", String(!next));
+      drawerBackdrop.setAttribute("aria-hidden", String(!next));
+      drawer.inert = !next;
+      menuBtn.setAttribute("aria-expanded", String(next));
+      document.body.classList.toggle("drawer-open", next);
+      if (next) {
+        drawer.getBoundingClientRect();
+        drawerCloseBtn?.focus({ preventScroll: true });
+      } else if (restoreFocus) menuBtn.focus({ preventScroll: true });
     };
-    menuBtn?.addEventListener("click", (e) => {
-      e.stopPropagation();
-      setWorkbenchMenuOpen(!isWorkbenchMenuOpen());
-    });
-    menuPanel?.addEventListener("click", (e) => {
+    menuBtn?.addEventListener("click", () => setWorkbenchDrawerOpen(!isWorkbenchDrawerOpen()));
+    drawerCloseBtn?.addEventListener("click", () => setWorkbenchDrawerOpen(false, { restoreFocus: true }));
+    drawerBackdrop?.addEventListener("click", () => setWorkbenchDrawerOpen(false, { restoreFocus: true }));
+    drawer?.addEventListener("click", (e) => {
       const currentLink = e.target.closest('a[aria-current="page"]');
       if (currentLink) {
         e.preventDefault();
-        setWorkbenchMenuOpen(false, { restoreFocus: true });
+        setWorkbenchDrawerOpen(false, { restoreFocus: true });
       }
     });
 
     document.addEventListener("click", (e) => {
-      if (isWorkbenchMenuOpen() && !e.target.closest("#workbenchMenu")) {
-        setWorkbenchMenuOpen(false);
-      }
-
       const closeBtn = e.target.closest("[data-close-modal]");
       if (closeBtn) { UI.cancelModal(closeBtn.dataset.closeModal); return; }
 
@@ -343,9 +349,9 @@
       const el = e.target;
       if (e.key === "Escape") {
         if ($("confirmModal")?.classList.contains("open")) UI.cancelModal("confirmModal");
-        else if (isWorkbenchMenuOpen()) {
+        else if (isWorkbenchDrawerOpen()) {
           e.preventDefault();
-          setWorkbenchMenuOpen(false, { restoreFocus: true });
+          setWorkbenchDrawerOpen(false, { restoreFocus: true });
         }
         return;
       }
