@@ -238,5 +238,81 @@ test("normalizeSettings rejects null/empty/boolean coercion and csvSafeCell neut
   assert.equal(Utils.csvSafeCell("-0.5"), "-0.5");
 });
 
+test("Round 4 regressions: CSV formula safety, strict parsing, ID collisions, Store guards, and storage failures", () => {
+  const { Heme, mem } = makeSandbox();
+  const { Actions, Store, Storage, Utils } = Heme;
+
+  for (const dangerous of [" =1+1", "  +1+1", " -1+1", " @SUM(1,1)", "\n=1+1", "\v=1+1", "\f=1+1", "\u00a0=1+1"]) {
+    assert.ok(Utils.csvSafeCell(dangerous).replace(/^"/, "").startsWith("'"), `Unneutralized: ${JSON.stringify(dangerous)}`);
+  }
+
+  const orig = Storage.loadBundledLibrary().tables.find((t) => t.table === "RI-CBC-AC");
+  const exported = Storage.exportTableToCsv(orig);
+  assert.ok(exported.includes("'-20 g/L/24h"));
+  const rt = Storage.parseImportedTableCsv(exported, "rt.csv");
+  assert.equal(rt.errors.length, 0);
+  assert.equal(rt.table.rows.find((r) => r.code === "HB").deltaRule, "-20 g/L/24h");
+
+  assert.throws(() => Utils.parseCsvRows('code,name\nHB,"unclosed\nPLT,Platelet'), /Unclosed/);
+  assert.ok(Storage.parseImportedTableCsv('code,name\nHB,"unclosed\n', "u.csv").errors.length > 0);
+  assert.ok(Storage.parseImportedTableCsv("code,name,refLow,refLow\nHB,Hb,120,180\n", "d.csv").errors.some((e) => e.includes("duplicate column")));
+  assert.ok(Storage.parseImportedTableCsv("code,name,bogus\nHB,Hb,1\n", "b.csv").errors.some((e) => e.includes("unknown column")));
+  assert.ok(Storage.parseImportedTableCsv("code,name\nHB,\n", "bk.csv").errors.length > 0);
+  assert.ok(Storage.parseImportedTableCsv("# Table,A\n# Table,B\ncode,name\nHB,Hb\n", "dm.csv").errors.some((e) => e.includes("duplicate metadata")));
+
+  assert.equal(Utils.toNumOrNull("0x78"), null);
+  assert.equal(Utils.toNumOrNull("0b101"), null);
+  assert.equal(Utils.toNumOrNull("0o17"), null);
+  assert.equal(Utils.toNumOrNull([120]), null);
+  assert.equal(Object.is(Utils.toNumOrNull("-0"), 0), true);
+  assert.equal(Utils.roundTo(35.855, 2), 35.86);
+  assert.equal(Object.is(Utils.roundTo(-0.04, 1), 0), true);
+
+  assert.notEqual(Utils.sanitizeId("RI A"), Utils.sanitizeId("RI_A"));
+  assert.notEqual(Utils.sanitizeId(`${"A".repeat(45)}1`), Utils.sanitizeId(`${"A".repeat(45)}2`));
+  assert.equal(Utils.sanitizeFilename("CON"), "_CON");
+
+  Actions.setMorphField("diffCounts", null);
+  assert.equal(typeof Store.caseState.morphology.diffCounts, "object");
+  Actions.setManualField("bfDiff", null);
+  assert.equal(typeof Store.caseState.manual.bfDiff, "object");
+  Actions.setPatientField("populationProfile", "pregnancy_3rd");
+  Actions.setPatientField("populationProfile", "invalid_profile");
+  assert.equal(Store.caseState.patient.populationProfile, "pregnancy_3rd");
+  Actions.setSpecimenField("unlabeled", "false");
+  assert.equal(Store.caseState.specimen.unlabeled, false);
+
+  Actions.clearDiffCounts();
+  Actions.incrementDiffCell("segs");
+  Actions.setDiffCount("segs", "50");
+  assert.equal(Actions.undoLastDiffCount(), null);
+  assert.equal(Store.caseState.morphology.diffCounts.segs, "50");
+
+  assert.throws(() => Actions.importCasePayload({ app: "", caseState: {} }), /Unsupported workbench/);
+  assert.throws(() => Actions.importCasePayload({ app: false, caseState: {} }), /Unsupported workbench/);
+
+  const noLsSandbox = { window: {}, document: { getElementById: () => null, querySelectorAll: () => [] }, structuredClone, console: { warn: () => {} } };
+  noLsSandbox.window = noLsSandbox;
+  vm.createContext(noLsSandbox);
+  vm.runInContext(fs.readFileSync(path.join(hemeDir, "reference_library/library_bundle.js"), "utf8"), noLsSandbox);
+  vm.runInContext(fs.readFileSync(path.join(hemeDir, "js/config.js"), "utf8"), noLsSandbox);
+  vm.runInContext(fs.readFileSync(path.join(hemeDir, "js/clinical-engine.js"), "utf8"), noLsSandbox);
+  vm.runInContext(fs.readFileSync(path.join(hemeDir, "js/storage.js"), "utf8"), noLsSandbox);
+  assert.equal(noLsSandbox.Heme.Storage.saveSettings({ critHbLow: 70 }), false);
+  assert.equal(noLsSandbox.Heme.Storage.clearAllCache(), false);
+
+  const savedVerBefore = mem.get("heme_library_version_v1") || "";
+  const origSaveLib = Storage.saveLibrary;
+  Storage.saveLibrary = () => false;
+  try {
+    assert.equal(Actions.applyExternalLibrary([], "v_quota_fail", { forceReplace: false }), false);
+  } finally {
+    Storage.saveLibrary = origSaveLib;
+  }
+  assert.equal(mem.get("heme_library_version_v1") || "", savedVerBefore);
+  assert.doesNotThrow(() => Storage.buildWorksheetCsv(Store.caseState, {}));
+  assert.doesNotThrow(() => Storage.buildClinicalSummaryText(Store.caseState, {}));
+});
+
 
 

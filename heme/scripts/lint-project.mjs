@@ -117,6 +117,11 @@ function tokenizeJs(src) {
         }
       }
     }
+    if ((ch === "+" && src[i + 1] === "+") || (ch === "-" && src[i + 1] === "-")) {
+      tokens.push({ type: "punct", value: ch + ch });
+      i += 2;
+      continue;
+    }
     tokens.push({ type: "punct", value: ch });
     i++;
   }
@@ -194,8 +199,32 @@ if (!fs.existsSync(indexPath)) {
     if (rel.startsWith("js/") && rel.endsWith(".js")) loadedJsFiles.push(rel);
   }
 
+  const walkJs = (dir, base = dir) => {
+    const out = [];
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (ent.name.startsWith(".")) continue;
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) out.push(...walkJs(full, base));
+      else if (ent.isFile() && ent.name.endsWith(".js")) out.push(`js/${path.relative(base, full).split(path.sep).join("/")}`);
+    }
+    return out;
+  };
+  for (const match of html.replace(/<!--[\s\S]*?-->/g, "").matchAll(/<link\b[^>]*\bhref\s*=\s*(?:"([^"]+)"|'([^']+)')[^>]*>/gi)) {
+    const href = match[1] ?? match[2];
+    if (!href || /^(?:https?:\/\/|\/\/|data:)/i.test(href)) continue;
+    const resolved = path.resolve(hemeDir, href);
+    if (!fs.existsSync(resolved)) fail("index.html", `Referenced stylesheet/asset does not exist: ${href}`);
+  }
+  const hasLibraryBundle = scriptSrcs.some((src) => {
+    if (/^(?:https?:)?\/\//i.test(src)) return false;
+    return path.relative(hemeDir, path.resolve(hemeDir, src)).split(path.sep).join("/") === "reference_library/library_bundle.js";
+  });
+  if (!hasLibraryBundle) {
+    fail("index.html", "Missing script tag for reference_library/library_bundle.js.");
+  }
+
   const jsDir = path.join(hemeDir, "js");
-  const diskJsFiles = fs.readdirSync(jsDir).filter((name) => name.endsWith(".js")).sort().map((name) => `js/${name}`);
+  const diskJsFiles = walkJs(jsDir).sort();
   const loadedSet = new Set(loadedJsFiles);
   for (const file of diskJsFiles) {
     if (!loadedSet.has(file)) fail(file, "File exists in js/ but is not loaded by index.html.");
@@ -288,16 +317,34 @@ if (!fs.existsSync(indexPath)) {
     let row = [];
     let cur = "";
     let inQ = false;
+    let justClosedQ = false;
     for (let i = 0; i < input.length; i++) {
       const ch = input[i];
       if (inQ) {
-        if (ch === '"') { if (input[i + 1] === '"') { cur += '"'; i++; } else inQ = false; }
-        else cur += ch;
-      } else if (ch === '"') inQ = true;
-      else if (ch === ",") { row.push(cur.trim()); cur = ""; }
-      else if (ch === "\n") { row.push(cur.trim()); if (row.some((c) => c !== "")) rows.push(row); row = []; cur = ""; }
-      else cur += ch;
+        if (ch === '"') {
+          if (input[i + 1] === '"') { cur += '"'; i++; }
+          else { inQ = false; justClosedQ = true; }
+        } else cur += ch;
+      } else if (ch === '"') {
+        if (cur.trim() !== "") throw new SyntaxError("Unexpected quote inside unquoted CSV field.");
+        cur = "";
+        inQ = true;
+      } else if (ch === ",") {
+        row.push(cur.trim());
+        cur = "";
+        justClosedQ = false;
+      } else if (ch === "\n") {
+        row.push(cur.trim());
+        if (row.some((c) => c !== "")) rows.push(row);
+        row = [];
+        cur = "";
+        justClosedQ = false;
+      } else {
+        if (justClosedQ && !/\s/.test(ch)) throw new SyntaxError("Unexpected character after closing CSV quote.");
+        if (!justClosedQ) cur += ch;
+      }
     }
+    if (inQ) throw new SyntaxError("Unclosed quoted CSV field at end of file.");
     row.push(cur.trim());
     if (row.some((c) => c !== "")) rows.push(row);
     return rows;
@@ -307,20 +354,47 @@ if (!fs.existsSync(indexPath)) {
   const csvFiles = walkCsv(libDir).sort();
   const hasher = crypto.createHash("sha256");
   for (const f of csvFiles) {
-    const raw = fs.readFileSync(path.join(libDir, f), "utf8");
+    const raw = fs.readFileSync(path.join(libDir, f), "utf8").replace(/\r\n/g, "\n");
     hasher.update(f);
     hasher.update("\0");
     hasher.update(raw);
     hasher.update("\0");
-    const dataRows = parseCsvRows(raw).filter((r) => !String(r[0] || "").startsWith("#"));
+    let parsedRows;
+    try { parsedRows = parseCsvRows(raw); }
+    catch (err) { fail(`reference_library/${f}`, err.message); continue; }
+    const dataRows = parsedRows.filter((r) => !String(r[0] || "").startsWith("#"));
     if (dataRows.length < 2) {
       fail(`reference_library/${f}`, "Missing CSV header or data rows.");
     } else {
-      const hdrCount = dataRows[0].length;
+      const hdrs = dataRows[0].map((h) => h.trim().toLowerCase());
+      const hdrCount = hdrs.length;
+      if (!hdrs.includes("code") || !hdrs.includes("name")) {
+        fail(`reference_library/${f}`, "Missing required code/name header columns.");
+      }
+      const codeIdx = hdrs.indexOf("code");
+      const seenCodes = new Set();
       for (let li = 1; li < dataRows.length; li++) {
-        if (dataRows[li].length !== hdrCount) {
-          fail(`reference_library/${f}`, `Data row ${li} has ${dataRows[li].length} columns (expected ${hdrCount}).`);
+        const dr = dataRows[li];
+        if (dr.length !== hdrCount) {
+          fail(`reference_library/${f}`, `Data row ${li} has ${dr.length} columns (expected ${hdrCount}).`);
+          continue;
         }
+        const code = String(dr[codeIdx] || "").trim().toUpperCase();
+        if (!code) fail(`reference_library/${f}`, `Data row ${li} has empty code.`);
+        else if (seenCodes.has(code)) fail(`reference_library/${f}`, `Duplicate code "${code}" at data row ${li}.`);
+        seenCodes.add(code);
+        const lim = (k) => {
+          const idx = hdrs.indexOf(k);
+          if (idx === -1 || dr[idx].trim() === "") return null;
+          const n = Number(dr[idx].trim());
+          if (!Number.isFinite(n)) { fail(`reference_library/${f}`, `Invalid numeric ${k} "${dr[idx]}" at row ${li}.`); return null; }
+          return n;
+        };
+        const [rl, rh, cl, ch] = ["reflow", "refhigh", "critlow", "crithigh"].map(lim);
+        if (rl !== null && rh !== null && rl > rh) fail(`reference_library/${f}`, `Row ${li} (${code}): refLow > refHigh.`);
+        if (cl !== null && ch !== null && cl > ch) fail(`reference_library/${f}`, `Row ${li} (${code}): critLow > critHigh.`);
+        if (cl !== null && rl !== null && cl > rl) fail(`reference_library/${f}`, `Row ${li} (${code}): critLow > refLow.`);
+        if (ch !== null && rh !== null && ch < rh) fail(`reference_library/${f}`, `Row ${li} (${code}): critHigh < refHigh.`);
       }
     }
   }
@@ -329,17 +403,54 @@ if (!fs.existsSync(indexPath)) {
   const bundlePath = path.join(libDir, "library_bundle.js");
   if (!fs.existsSync(manifestPath)) fail("reference_library/manifest.json", "Missing manifest.json.");
   else {
-    const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-    if (manifest.version !== expectedVer || manifest.count !== csvFiles.length) {
-      fail("reference_library/manifest.json", `Out of sync with CSVs (manifest=${manifest.version}, expected=${expectedVer}). Run build_library_index.py.`);
+    try {
+      const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+      const mFiles = Array.isArray(manifest.files) ? [...manifest.files].sort() : [];
+      if (manifest.version !== expectedVer || manifest.count !== csvFiles.length || JSON.stringify(mFiles) !== JSON.stringify(csvFiles)) {
+        fail("reference_library/manifest.json", `Out of sync with CSVs (manifest=${manifest.version}, expected=${expectedVer}). Run build_library_index.py.`);
+      }
+    } catch (err) {
+      fail("reference_library/manifest.json", `Invalid JSON: ${err.message}`);
     }
   }
   if (!fs.existsSync(bundlePath)) fail("reference_library/library_bundle.js", "Missing library_bundle.js.");
   else {
     const bundleSrc = fs.readFileSync(bundlePath, "utf8");
-    if (!bundleSrc.includes(`"version":"${expectedVer}"`)) {
-      fail("reference_library/library_bundle.js", `Out of sync with CSVs (expected version ${expectedVer}). Run build_library_index.py.`);
+    const m = bundleSrc.match(/window\.HEME_LIBRARY_BUNDLE\s*=\s*(\{[\s\S]*\});?\s*$/);
+    if (!m) fail("reference_library/library_bundle.js", "Missing window.HEME_LIBRARY_BUNDLE assignment.");
+    else {
+      try {
+        const parsedBundle = JSON.parse(m[1]);
+        const bFiles = Array.isArray(parsedBundle.files) ? parsedBundle.files.map((f) => f.path).sort() : [];
+        if (parsedBundle.version !== expectedVer || JSON.stringify(bFiles) !== JSON.stringify(csvFiles)) {
+          fail("reference_library/library_bundle.js", `Out of sync with CSVs (expected version ${expectedVer}). Run build_library_index.py.`);
+        }
+      } catch (err) {
+        fail("reference_library/library_bundle.js", `Invalid bundle JSON: ${err.message}`);
+      }
     }
+  }
+
+  const eventsSrc = fs.readFileSync(path.join(hemeDir, "js/events.js"), "utf8");
+  const uiSrc = fs.readFileSync(path.join(hemeDir, "js/ui.js"), "utf8");
+  const evTokens = tokenizeJs(eventsSrc);
+  const actKeys = new Set();
+  for (let i = 0; i < evTokens.length; i++) {
+    if (evTokens[i].type === "ident" && evTokens[i].value === "ACT" && evTokens[i + 1]?.value === "=" && evTokens[i + 2]?.value === "{") {
+      const closeIdx = findMatchingBrace(evTokens, i + 2);
+      if (closeIdx !== -1) parseTopLevelObjectKeys(evTokens, i + 2, closeIdx, "js/events.js", "ACT").forEach((k) => { actKeys.add(k); });
+    }
+  }
+  const combinedMarkup = `${html}\n${uiSrc}`;
+  for (const match of combinedMarkup.matchAll(/data-act="([^"]+)"/g)) {
+    if (!actKeys.has(match[1])) fail("data-act", `Action "${match[1]}" has no handler in js/events.js ACT.`);
+  }
+  const staticIds = new Set([...combinedMarkup.matchAll(/\bid="([^"$]+)"/g)].map((m) => m[1]));
+  for (const match of combinedMarkup.matchAll(/data-close-modal="([^"]+)"/g)) {
+    if (!staticIds.has(match[1])) fail("data-close-modal", `Modal id "${match[1]}" not found.`);
+  }
+  for (const match of combinedMarkup.matchAll(/data-tab="([^"]+)"/g)) {
+    if (!staticIds.has(`tab-${match[1]}`)) fail("data-tab", `Tab container "tab-${match[1]}" not found.`);
   }
 
   if (errors.length === 0) {

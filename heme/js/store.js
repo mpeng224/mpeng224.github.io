@@ -46,8 +46,9 @@
       } else if (typeof bv === "boolean") {
         out[k] = parseBool(iv, bv);
       } else if (typeof bv === "string") {
-        if (iv === null || iv === undefined || isPlainObj(iv) || Array.isArray(iv)) out[k] = bv;
-        else out[k] = String(iv);
+        if (typeof iv === "string") out[k] = iv;
+        else if (typeof iv === "number" && Number.isFinite(iv)) out[k] = String(iv);
+        else out[k] = bv;
       }
     });
     return out;
@@ -60,7 +61,7 @@
 
   const Store = {
     settings: savedSettings,
-    library: savedLibrary.length > 0 ? savedLibrary : bootBundle.tables,
+    library: savedLibrary.length > 0 ? savedLibrary : Utils.deepClone(bootBundle.tables),
     bootBundle,
     hadSavedLibraryOnBoot,
     caseState: createFreshCaseState(),
@@ -120,6 +121,9 @@
     },
     setPatientField(key, val) {
       if (!hasOwn(Store.caseState.patient, key)) return;
+      if (key === "populationProfile" && !hasOwn(Config.POPULATION_PROFILES, val)) return;
+      if (key === "ward" && !Config.WARDS.includes(val)) return;
+      if (["pregnant", "firstTimeLowPlt", "historyBleeding", "historyThrombosis"].includes(key) && typeof val !== "boolean") return;
       Store.caseState.patient[key] = val;
       if (key === "populationProfile") {
         Store.caseState.patient.pregnant = val === "pregnancy_3rd";
@@ -128,6 +132,10 @@
     },
     setSpecimenField(key, val) {
       if (!hasOwn(Store.caseState.specimen, key)) return;
+      if (key === "tubeType" && !hasOwn(Config.TUBE_TYPES, val)) return;
+      if (key === "specimenContext" && !hasOwn(Config.SPECIMEN_CONTEXTS, val)) return;
+      if (key === "storageTemp" && !hasOwn(Config.STORAGE_TEMPS, val)) return;
+      if (["fillRatioOk", "unlabeled", "mislabelResolvedInPerson", "clotted", "hemolyzed", "lipemic", "icteric", "edtaClumpsSeen", "citrateSmearChecked", "highHctAdjusted"].includes(key) && typeof val !== "boolean") return;
       Store.caseState.specimen[key] = val;
       if (key === "unlabeled" && !val) Store.caseState.specimen.mislabelResolvedInPerson = false;
       if (key === "citrateRecollectPlt" && String(val ?? "").trim() === "") Store.caseState.specimen.citrateSmearChecked = false;
@@ -135,23 +143,32 @@
     },
     setCbcField(key, val) {
       if (!hasOwn(Store.caseState.cbc, key)) return;
+      if (key === "dimorphicFlag" && typeof val !== "boolean") return;
       Store.caseState.cbc[key] = val;
       Actions.invalidateCache();
     },
     setMorphField(key, val) {
       if (!hasOwn(Store.caseState.morphology, key)) return;
+      if (["diffCounts", "poikilocytes", "wbcFlags", "inclusions"].includes(key)) return;
+      if (key === "slideQuality" && !hasOwn(Config.SLIDE_QUALITIES, val)) return;
+      if (key === "stainQuality" && !hasOwn(Config.STAIN_QUALITIES, val)) return;
+      if (key === "diffTarget" && val !== "100" && val !== "200") return;
+      if (["rouleaux", "agglutination", "prewarmResolved", "parasitesSeen"].includes(key) && typeof val !== "boolean") return;
       Store.caseState.morphology[key] = val;
       Actions.invalidateCache();
     },
     setDiffCount(cellKey, val) {
       if (!Utils.isSafeObjectKey(cellKey) || !hasOwn(Store.caseState.morphology.diffCounts, cellKey)) return;
       Store.caseState.morphology.diffCounts[cellKey] = String(val ?? "");
+      Store.ui.diffHistory = Store.ui.diffHistory.filter((k) => k !== cellKey);
       Actions.invalidateCache();
     },
     incrementDiffCell(cellKey) {
       if (!Utils.isSafeObjectKey(cellKey) || !hasOwn(Store.caseState.morphology.diffCounts, cellKey)) return 0;
-      const cur = Utils.toNumOrNull(Store.caseState.morphology.diffCounts[cellKey]) ?? 0;
-      const next = Math.max(0, cur) + 1;
+      const rawStr = String(Store.caseState.morphology.diffCounts[cellKey] ?? "").trim();
+      const cur = rawStr === "" ? 0 : Utils.toNumOrNull(rawStr);
+      if (cur === null || cur < 0) return cur ?? 0;
+      const next = cur + 1;
       Store.caseState.morphology.diffCounts[cellKey] = String(next);
       Store.ui.diffHistory.push(cellKey);
       if (Store.ui.diffHistory.length > 400) Store.ui.diffHistory.shift();
@@ -161,7 +178,9 @@
     undoLastDiffCount() {
       const last = Store.ui.diffHistory.pop();
       if (!last || !hasOwn(Store.caseState.morphology.diffCounts, last)) return null;
-      const cur = Utils.toNumOrNull(Store.caseState.morphology.diffCounts[last]) ?? 0;
+      const rawStr = String(Store.caseState.morphology.diffCounts[last] ?? "").trim();
+      const cur = rawStr === "" ? null : Utils.toNumOrNull(rawStr);
+      if (cur === null || cur < 0) return null;
       Store.caseState.morphology.diffCounts[last] = cur > 1 ? String(cur - 1) : "";
       Actions.invalidateCache();
       return last;
@@ -191,17 +210,33 @@
     },
     setManualField(key, val) {
       if (!hasOwn(Store.caseState.manual, key)) return;
+      if (key === "bfDiff") return;
+      if (key === "hemoFluidType" && !hasOwn(Config.BODY_FLUID_TYPES, val)) return;
+      if (key === "bfAppearance" && !hasOwn(Config.BF_APPEARANCES, val)) return;
+      if (key === "bfCrystals" && !hasOwn(Config.CRYSTAL_TYPES, val)) return;
+      if (key === "bfTubeClearing" && !["", "clears", "consistent"].includes(val)) return;
+      if (key === "pcvPlasmaAppearance" && !["straw", "icteric", "cloudy", "pink"].includes(val)) return;
+      if (key === "hemoRbcSquareType" && !["small", "large"].includes(val)) return;
+      if (key === "esrSex" && !["unspecified", "male", "female"].includes(val)) return;
+      if (key === "bfXanthochromia" && typeof val !== "boolean") return;
+      const prevFluid = Store.caseState.manual.hemoFluidType;
       Store.caseState.manual[key] = val;
-      if (key === "hemoFluidType" && hasOwn(Config.BODY_FLUID_TYPES, val)) {
+      if (key === "hemoFluidType" && val !== prevFluid) {
         const meta = Config.BODY_FLUID_TYPES[val];
         Store.caseState.manual.hemoDilution = meta.defaultDil;
         Store.caseState.manual.hemoSquares = meta.defaultSq;
+        Store.caseState.manual.hemoSide1 = "";
+        Store.caseState.manual.hemoSide2 = "";
+        Store.caseState.manual.hemoRbcSide1 = "";
+        Store.caseState.manual.hemoRbcSide2 = "";
         Store.caseState.manual.hemoRbcDilution = meta.defaultRbcDil;
         Store.caseState.manual.hemoRbcSquares = meta.defaultRbcSq;
         Store.caseState.manual.hemoRbcSquareType = meta.defaultRbcSqType;
         Store.caseState.manual.bfAppearance = "clear";
         Store.caseState.manual.bfTubeClearing = "";
         Store.caseState.manual.bfXanthochromia = false;
+        Store.caseState.manual.bfBloodWbc = "";
+        Store.caseState.manual.bfBloodRbc = "";
         Store.caseState.manual.bfCrystals = "none";
         Store.caseState.manual.bfDiff = makeEmptyManual().bfDiff;
       }
@@ -222,7 +257,7 @@
       Actions.invalidateCache();
     },
     importCasePayload(payload) {
-      if (payload?.app && payload.app !== "heme-workbench") {
+      if (payload?.app !== undefined && payload.app !== null && payload.app !== "heme-workbench") {
         throw new Error(`Unsupported workbench JSON app "${payload.app}".`);
       }
       const rawCs = payload?.caseState;
@@ -253,6 +288,8 @@
       if (!hasOwn(Config.TUBE_TYPES, nextSpecimen.tubeType)) nextSpecimen.tubeType = "edta";
       if (!hasOwn(Config.SPECIMEN_CONTEXTS, nextSpecimen.specimenContext)) nextSpecimen.specimenContext = "peripheral_blood";
       if (!hasOwn(Config.STORAGE_TEMPS, nextSpecimen.storageTemp)) nextSpecimen.storageTemp = "RT";
+      if (!nextSpecimen.unlabeled) nextSpecimen.mislabelResolvedInPerson = false;
+      if (String(nextSpecimen.citrateRecollectPlt ?? "").trim() === "") nextSpecimen.citrateSmearChecked = false;
 
       const nextManual = mergeSchema(fresh.manual, rawCs.manual);
       if (!hasOwn(Config.BODY_FLUID_TYPES, nextManual.hemoFluidType)) nextManual.hemoFluidType = "peripheral_blood";
@@ -279,13 +316,21 @@
         manual: nextManual,
         hemostasis: nextHemo,
       };
+      let settingsSaved = null;
       if (isPlainObj(payload?.settings)) {
         Store.settings = Storage.normalizeSettings(payload.settings);
         Store.settingsUi.draft = Utils.deepClone(Store.settings);
         Store.settingsUi.dirty = false;
-        Storage.saveSettings(Store.settings);
+        settingsSaved = Storage.saveSettings(Store.settings);
       }
       Store.ui.diffHistory = [];
+      Actions.invalidateCache();
+      return { settingsSaved };
+    },
+    resetSettings() {
+      Store.settings = Config.buildDefaultSettings();
+      Store.settingsUi.draft = Config.buildDefaultSettings();
+      Store.settingsUi.dirty = false;
       Actions.invalidateCache();
     },
     saveSettingsDraft() {
@@ -305,17 +350,17 @@
     },
     applyExternalLibrary(tables, version, { forceReplace = false } = {}) {
       if (forceReplace || Store.library.length === 0) {
-        Store.library = tables;
+        Store.library = Utils.deepClone(tables);
+        Store.libraryUi.editingRow = null;
       } else {
         const byTable = new Map(Store.library.map((t) => [t.table, t]));
         tables.forEach((t) => {
-          if (!byTable.has(t.table)) byTable.set(t.table, t);
+          if (!byTable.has(t.table)) byTable.set(t.table, Utils.deepClone(t));
         });
         Store.library = [...byTable.values()];
       }
       const savedLib = Storage.saveLibrary(Store.library);
-      if (version) Storage.saveLibraryVersion(version);
-      Store.libraryUi.editingRow = null;
+      if (savedLib && version) Storage.saveLibraryVersion(version);
       Actions.invalidateCache();
       return savedLib;
     },
@@ -349,7 +394,10 @@
       if (!er) return { ok: false, error: "No row selected for editing." };
       const tbl = Store.library.find((t) => t.id === er.tableId);
       const row = tbl?.rows?.find((r) => r.code === er.code);
-      if (!tbl || !row) return { ok: false, error: "Target reference row not found." };
+      if (!tbl || !row) {
+        Store.libraryUi.editingRow = null;
+        return { ok: false, error: "Target reference row not found." };
+      }
       const parseLim = (rawVal, label) => {
         const s = String(rawVal ?? "").trim();
         if (s === "") return { ok: true, val: null };

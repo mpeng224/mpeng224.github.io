@@ -1,7 +1,11 @@
 (function (Heme) {
   "use strict";
 
-  const { $, $$, isPlainObj, Config, Utils, Storage, Store, Actions, UI } = Heme;
+  const { $, $$, hasOwn, isPlainObj, Config, Utils, Storage, Store, Actions, UI } = Heme;
+  let eventsBound = false;
+  let libraryBusy = false;
+  let librarySuperseded = false;
+  const isModalOrDrawerOpen = () => Boolean($("confirmModal")?.classList.contains("open") || $("workbenchDrawer")?.classList.contains("open"));
 
   const confirmIf = (cond, title, msg, okText, fn, onCancel = null) => {
     if (cond) UI.openConfirm(title, msg, fn, { confirmText: okText, confirmClass: "btn-primary", onCancel });
@@ -18,25 +22,41 @@
     inputEl?.addEventListener("change", (e) => {
       const f = e.target.files?.[0];
       if (!f) return;
-      const r = new FileReader();
-      r.onload = () => onLoad(String(r.result || ""), f.name);
-      r.onerror = () => UI.showToast(`Failed to read file "${f.name}".`, "err");
-      r.readAsText(f);
-      e.target.value = "";
+      try {
+        const r = new FileReader();
+        r.onload = () => onLoad(String(r.result || ""), f.name);
+        r.onerror = () => UI.showToast(`Failed to read file "${f.name}".`, "err");
+        r.readAsText(f);
+      } catch (err) {
+        UI.showToast(`Failed to read file "${f.name}": ${err.message}`, "err");
+      } finally {
+        e.target.value = "";
+      }
     });
   };
 
   function importCaseJsonText(text) {
     try {
       const parsed = JSON.parse(text);
+      if (parsed?.app !== undefined && parsed.app !== null && parsed.app !== "heme-workbench") {
+        throw new Error(`Unsupported workbench JSON app "${parsed.app}".`);
+      }
       if (!isPlainObj(parsed?.caseState) || !isPlainObj(parsed.caseState.patient)) {
         throw new Error("Invalid case JSON format.");
       }
       const run = () => {
-        Actions.importCasePayload(parsed);
-        if (Store.ui.activeTab === "settings") UI.switchTab("cbc");
-        else UI.renderAll(true);
-        UI.showToast(`Imported case: ${parsed.caseState.patient.name || parsed.caseState.patient.accession || "Unnamed"}`, "ok");
+        try {
+          const res = Actions.importCasePayload(parsed);
+          if (Store.ui.activeTab === "settings") UI.switchTab("cbc");
+          else UI.renderAll(true);
+          if (res?.settingsSaved === false) {
+            UI.showToast("Imported case; settings applied in session only (storage unavailable).", "warn");
+          } else {
+            UI.showToast(`Imported case: ${parsed.caseState.patient.name || parsed.caseState.patient.accession || "Unnamed"}`, "ok");
+          }
+        } catch (err) {
+          UI.showToast(`Case import failed: ${err.message}`, "err");
+        }
       };
       confirmIf(
         Actions.hasUnsavedCaseData(),
@@ -74,8 +94,8 @@
       if (parts[1] === "poikGradingStandard") {
         Store.settingsUi.draft[parts[1]] = val === "icsh" ? "icsh" : "bcit";
       } else {
-        const parsed = Number(val);
-        Store.settingsUi.draft[parts[1]] = val !== "" && Number.isFinite(parsed) ? parsed : val;
+        const parsed = Utils.toNumOrNull(val);
+        Store.settingsUi.draft[parts[1]] = parsed !== null ? parsed : val;
       }
       syncDirty();
     } else if (kind === "lib") Store.libraryUi[parts[1]] = val;
@@ -121,6 +141,7 @@
     saveLibRow: () => {
       const res = Actions.saveEditLibRow();
       if (!res.ok) { UI.showToast(res.error, "err"); return; }
+      librarySuperseded = true;
       UI.renderAll(true);
       UI.showToast(
         res.savedToDisk ? `Updated ${res.table} / ${res.code}.` : `Updated ${res.table} / ${res.code} in session only (storage unavailable).`,
@@ -214,13 +235,24 @@
       UI.showToast("Loaded BCIT default policy into draft (click Save Policy to apply).", "info");
     },
     reloadLibrary: async () => {
-      const res = await Storage.loadExternalLibrary();
-      if (res.tables.length > 0) {
-        Actions.applyExternalLibrary(res.tables, res.version, { forceReplace: true });
-        UI.renderAll(true);
-        UI.showToast(`Reloaded ${res.tables.length} reference tables (v${res.version}).`, "ok");
-      } else {
-        UI.showToast("No reference tables found to reload.", "warn");
+      if (libraryBusy) return;
+      libraryBusy = true;
+      try {
+        const res = await Storage.loadExternalLibrary();
+        if (res.tables.length > 0 && res.errors.length === 0) {
+          librarySuperseded = true;
+          Actions.applyExternalLibrary(res.tables, res.version, { forceReplace: true });
+          UI.renderAll(true);
+          UI.showToast(`Reloaded ${res.tables.length} reference tables (v${res.version}).`, "ok");
+        } else if (res.errors.length > 0) {
+          UI.showToast(`Library reload had errors: ${res.errors[0]}`, "err");
+        } else {
+          UI.showToast("No reference tables found to reload.", "warn");
+        }
+      } catch (err) {
+        UI.showToast(`Library reload failed: ${err.message}`, "err");
+      } finally {
+        libraryBusy = false;
       }
     },
     clearCache: () => {
@@ -229,20 +261,39 @@
         "This removes saved settings and library modifications from localStorage, then reloads reference_library/ fresh.",
         "Clear Cache",
         async () => {
-          Storage.clearAllCache();
-          Store.settings = Config.buildDefaultSettings();
-          Store.settingsUi.draft = Config.buildDefaultSettings();
-          Store.settingsUi.dirty = false;
-          const res = await Storage.loadExternalLibrary();
-          if (res.tables.length > 0) Actions.applyExternalLibrary(res.tables, res.version, { forceReplace: true });
-          UI.renderAll(true);
-          UI.showToast("Cleared cache and reloaded reference library.", "ok");
+          if (libraryBusy) return;
+          libraryBusy = true;
+          try {
+            const cleared = Storage.clearAllCache();
+            Actions.resetSettings();
+            Actions.cancelEditLibRow();
+            const res = await Storage.loadExternalLibrary();
+            if (res.tables.length > 0 && res.errors.length === 0) {
+              librarySuperseded = true;
+              Actions.applyExternalLibrary(res.tables, res.version, { forceReplace: true });
+              UI.renderAll(true);
+              UI.showToast(
+                cleared ? "Cleared cache and reloaded reference library." : "Reloaded defaults in session (storage clear refused).",
+                cleared ? "ok" : "warn",
+              );
+            } else {
+              UI.renderAll(true);
+              UI.showToast(res.errors[0] || "Cache cleared, but no reference tables returned.", "warn");
+            }
+          } catch (err) {
+            UI.renderAll(true);
+            UI.showToast(`Cache clear reload failed: ${err.message}`, "err");
+          } finally {
+            libraryBusy = false;
+          }
         },
       );
     },
   };
 
   function bindGlobalEvents() {
+    if (eventsBound) return;
+    eventsBound = true;
     const menuBtn = $("workbenchMenuBtn");
     const drawer = $("workbenchDrawer");
     const drawerBackdrop = $("workbenchDrawerBackdrop");
@@ -287,7 +338,7 @@
       if (navBtn) { UI.switchTab(navBtn.dataset.tab); return; }
 
       const actEl = e.target.closest("[data-act]");
-      if (actEl && ACT[actEl.dataset.act]) {
+      if (actEl && hasOwn(ACT, actEl.dataset.act)) {
         ACT[actEl.dataset.act](actEl, e);
       }
     });
@@ -311,8 +362,10 @@
     document.addEventListener("keydown", (e) => {
       const el = e.target;
       if (e.key === "Escape") {
-        if ($("confirmModal")?.classList.contains("open")) UI.cancelModal("confirmModal");
+        if ($("confirmModal")?.classList.contains("open")) { e.preventDefault(); UI.cancelModal("confirmModal"); }
         else if (isDrawerOpen()) { e.preventDefault(); setDrawerOpen(false, { restoreFocus: true }); }
+        else if (Store.ui.stickyValidationOpen) { e.preventDefault(); UI.setStickyValidationExpanded(false); }
+        else if (Store.libraryUi.editingRow) { e.preventDefault(); Actions.cancelEditLibRow(); UI.render({ syncActive: true }); }
         return;
       }
       if ((e.key === "Enter" || e.key === " ") && el?.getAttribute?.("role") === "button" && (el.dataset?.act || el.dataset?.valIdx !== undefined)) {
@@ -320,9 +373,8 @@
         el.click();
         return;
       }
-      // Keyboard bench differential tally when enabled and focus is not inside an input/select/textarea
-      const inField = ["INPUT", "SELECT", "TEXTAREA"].includes(el?.tagName || "");
-      if (Store.ui.activeTab === "morphology" && Store.ui.diffTallyMode && !inField && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const inField = ["INPUT", "SELECT", "TEXTAREA"].includes(el?.tagName || "") || Boolean(el?.isContentEditable);
+      if (Store.ui.activeTab === "morphology" && Store.ui.diffTallyMode && !inField && !isModalOrDrawerOpen() && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && typeof e.key === "string") {
         const keyLower = e.key.toLowerCase();
         const match = Config.WBC_DIFF_CELLS.find((c) => c.hotKey === keyLower);
         if (match) {
@@ -336,8 +388,7 @@
           return;
         }
       }
-      // Vertical keyboard navigation across CBC and Diff numeric inputs
-      if ((el?.classList?.contains("cbc-nav") || el?.classList?.contains("diff-nav")) && ["Enter", "ArrowDown", "ArrowUp"].includes(e.key)) {
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && (el?.classList?.contains("cbc-nav") || el?.classList?.contains("diff-nav")) && ["Enter", "ArrowDown", "ArrowUp"].includes(e.key)) {
         e.preventDefault();
         const cls = el.classList.contains("cbc-nav") ? ".cbc-nav" : ".diff-nav";
         const inputs = $$(cls);
@@ -364,6 +415,7 @@
       const idx = Store.library.findIndex((t) => t.table === table.table);
       if (idx >= 0) Store.library[idx] = table;
       else Store.library.push(table);
+      librarySuperseded = true;
       Actions.cancelEditLibRow();
       const saved = Storage.saveLibrary(Store.library);
       Actions.invalidateCache();
@@ -376,29 +428,37 @@
 
     let dragDepth = 0;
     const overlay = $("caseDropOverlay");
+    const hideDropOverlay = () => {
+      dragDepth = 0;
+      overlay?.classList.add("hidden");
+      overlay?.setAttribute("aria-hidden", "true");
+    };
     const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
     window.addEventListener("dragenter", (e) => {
-      if (!hasFiles(e)) return;
+      if (!hasFiles(e) || isModalOrDrawerOpen()) return;
       e.preventDefault();
       dragDepth++;
       overlay?.classList.remove("hidden");
       overlay?.setAttribute("aria-hidden", "false");
     });
-    window.addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });
-    window.addEventListener("dragleave", () => {
-      dragDepth = Math.max(0, dragDepth - 1);
-      if (dragDepth === 0) {
-        overlay?.classList.add("hidden");
-        overlay?.setAttribute("aria-hidden", "true");
-      }
+    window.addEventListener("dragover", (e) => {
+      if (!hasFiles(e) || isModalOrDrawerOpen()) return;
+      e.preventDefault();
     });
+    window.addEventListener("dragleave", (e) => {
+      if (!hasFiles(e)) return;
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) hideDropOverlay();
+    });
+    window.addEventListener("dragend", hideDropOverlay);
     window.addEventListener("drop", (e) => {
       if (!hasFiles(e)) return;
       e.preventDefault();
-      dragDepth = 0;
-      overlay?.classList.add("hidden");
-      overlay?.setAttribute("aria-hidden", "true");
-      const file = e.dataTransfer?.files?.[0];
+      hideDropOverlay();
+      if (isModalOrDrawerOpen()) return;
+      const files = e.dataTransfer?.files || [];
+      if (files.length > 1) { UI.showToast("Drop a single workbench .json case file at a time.", "warn"); return; }
+      const file = files[0];
       if (!file) return;
       if (!/\.json$/i.test(file.name)) { UI.showToast("Drop a workbench .json case file.", "warn"); return; }
       const r = new FileReader();
@@ -415,7 +475,7 @@
       if (el) el.textContent = Store.ui.printTimestamp;
     });
     window.addEventListener("beforeunload", (e) => {
-      if (Actions.hasUnsavedCaseData() && !Store.ui.caseExported) {
+      if ((Actions.hasUnsavedCaseData() && !Store.ui.caseExported) || Store.settingsUi.dirty || Store.libraryUi.editingRow) {
         e.preventDefault();
         e.returnValue = "";
       }
@@ -432,14 +492,20 @@
     UI.syncHeaderHeightOffset();
 
     const savedVer = Storage.loadLibraryVersion();
-    const res = await Storage.loadExternalLibrary({ skipIfVersionMatches: Store.hadSavedLibraryOnBoot ? savedVer : "" });
-    if (!res.skipped && res.tables.length > 0) {
-      Actions.applyExternalLibrary(res.tables, res.version, { forceReplace: !Store.hadSavedLibraryOnBoot });
-      UI.renderAll(true);
+    const skipVer = Store.hadSavedLibraryOnBoot ? savedVer : (Store.bootBundle?.version || savedVer);
+    try {
+      const res = await Storage.loadExternalLibrary({ skipIfVersionMatches: skipVer });
+      if (!res.skipped && !librarySuperseded && res.errors.length === 0 && res.tables.length > 0) {
+        Actions.applyExternalLibrary(res.tables, res.version, { forceReplace: !Store.hadSavedLibraryOnBoot });
+        UI.renderAll(true);
+      }
+    } catch (err) {
+      console.warn("Background library load failed:", err);
     }
   }
 
   Object.assign(Heme, { initApp });
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initApp);
-  else initApp();
+  const start = () => { initApp().catch((err) => console.error("App init failed:", err)); };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+  else start();
 })(window.Heme = window.Heme || {});

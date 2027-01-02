@@ -401,39 +401,63 @@
       return Boolean(k) && k !== "__proto__" && k !== "constructor" && k !== "prototype";
     },
     sanitizeId(raw, fallback = "id") {
-      const cleaned = String(raw ?? "").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 48);
-      return cleaned && Utils.isSafeObjectKey(cleaned) ? cleaned : fallback;
+      const str = String(raw ?? "");
+      const stripped = str.replace(/[^a-zA-Z0-9_-]/g, "_").replace(/^_+|_+$/g, "");
+      if (!stripped || !Utils.isSafeObjectKey(stripped)) return fallback;
+      const lossy = str.length > 48 || stripped !== str;
+      if (!lossy) return stripped;
+      let h = 2166136261;
+      for (let i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      const suffix = (h >>> 0).toString(16).padStart(8, "0");
+      return `${stripped.slice(0, 39)}_${suffix}`;
     },
     sanitizeFilename(raw, fallback = "heme_export") {
-      const cleaned = String(raw ?? "").trim().replace(/[^a-zA-Z0-9_-]+/g, "_").replace(/^_+|_+$/g, "");
-      return cleaned || fallback;
+      let cleaned = String(raw ?? "").trim().replace(/[^a-zA-Z0-9_-]+/g, "_").replace(/^_+|_+$/g, "");
+      if (!cleaned) return fallback;
+      if (/^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i.test(cleaned)) cleaned = `_${cleaned}`;
+      return cleaned.slice(0, 100);
     },
     toNumOrNull(val) {
-      if (val === null || val === undefined) return null;
-      if (typeof val === "boolean") return null;
-      const s = String(val).trim();
-      if (s === "") return null;
+      if (typeof val !== "number" && typeof val !== "string") return null;
+      if (typeof val === "number") return Number.isFinite(val) ? (val === 0 ? 0 : val) : null;
+      const s = val.trim();
+      if (s === "" || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(s)) return null;
       const n = Number(s);
-      return Number.isFinite(n) ? n : null;
+      return Number.isFinite(n) ? (n === 0 ? 0 : n) : null;
     },
     roundTo(num, decimals = 1) {
       if (!Number.isFinite(num)) return num;
-      const f = 10 ** decimals;
-      return Math.round((num + Number.EPSILON) * f) / f;
+      const d = Number.isFinite(decimals) ? Math.max(0, Math.min(12, Math.trunc(decimals))) : 0;
+      const shifted = Number(`${num}e${d}`);
+      if (Number.isFinite(shifted)) {
+        const sign = shifted < 0 ? -1 : 1;
+        const r = Number(`${sign * Math.floor(Math.abs(shifted) + 0.5 + 1e-12)}e-${d}`);
+        if (Number.isFinite(r)) return r === 0 ? 0 : r;
+      }
+      const f = 10 ** d;
+      const r = Math.round((num + Number.EPSILON) * f) / f;
+      return r === 0 ? 0 : r;
     },
     csvEscape(val) {
       const s = String(val ?? "");
       if (/[",\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
       return s;
     },
+    isFormulaCell(s) {
+      const isPlainNegNum = /^\s*-(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(s);
+      return /^[\t\r\n]/.test(s) || /^\s*[=+@]/.test(s) || (/^\s*-/.test(s) && !isPlainNegNum);
+    },
     csvSafeCell(val) {
       const s = String(val ?? "");
-      if (/^[=+@\t\r]/.test(s) || (s.startsWith("-") && !/^-(?:\d+(?:\.\d*)?|\.\d+)$/.test(s))) {
-        return Utils.csvEscape(`'${s}`);
-      }
-      return Utils.csvEscape(s);
+      return Utils.csvEscape(Utils.isFormulaCell(s) ? `'${s}` : s);
     },
     validateRefBounds(rl, rh, cl, ch) {
+      for (const [label, v] of [["Ref Low", rl], ["Ref High", rh], ["Crit Low", cl], ["Crit High", ch]]) {
+        if (v !== null && (typeof v !== "number" || !Number.isFinite(v))) return `Invalid numeric value for ${label}.`;
+      }
       if (rl !== null && rh !== null && rl > rh) return `Ref Low (${rl}) cannot exceed Ref High (${rh}).`;
       if (cl !== null && ch !== null && cl > ch) return `Crit Low (${cl}) cannot exceed Crit High (${ch}).`;
       if (cl !== null && rl !== null && cl > rl) return `Crit Low (${cl}) cannot exceed Ref Low (${rl}).`;
@@ -448,27 +472,34 @@
       let row = [];
       let cur = "";
       let inQuotes = false;
+      let justClosedQuote = false;
       for (let i = 0; i < input.length; i++) {
         const ch = input[i];
         if (inQuotes) {
           if (ch === '"') {
             if (input[i + 1] === '"') { cur += '"'; i++; }
-            else inQuotes = false;
+            else { inQuotes = false; justClosedQuote = true; }
           } else cur += ch;
         } else if (ch === '"') {
+          if (cur.trim() !== "") throw new SyntaxError("Unexpected quote inside unquoted CSV field.");
+          cur = "";
           inQuotes = true;
         } else if (ch === ",") {
           row.push(cur.trim());
           cur = "";
+          justClosedQuote = false;
         } else if (ch === "\n") {
           row.push(cur.trim());
           if (row.some((c) => c !== "")) rows.push(row);
           row = [];
           cur = "";
+          justClosedQuote = false;
         } else {
-          cur += ch;
+          if (justClosedQuote && !/\s/.test(ch)) throw new SyntaxError("Unexpected character after closing CSV quote.");
+          if (!justClosedQuote) cur += ch;
         }
       }
+      if (inQuotes) throw new SyntaxError("Unclosed quoted CSV field at end of file.");
       row.push(cur.trim());
       if (row.some((c) => c !== "")) rows.push(row);
       return rows;
