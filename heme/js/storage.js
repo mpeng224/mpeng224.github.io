@@ -223,11 +223,9 @@
         const refHigh = parseLimit(get("refHigh"), "refHigh", i + 1);
         const critLow = parseLimit(get("critLow"), "critLow", i + 1);
         const critHigh = parseLimit(get("critHigh"), "critHigh", i + 1);
-        if (refLow !== null && refHigh !== null && refLow > refHigh) {
-          errors.push(`${fileName} row ${i + 1} (${code}): refLow (${refLow}) exceeds refHigh (${refHigh}).`);
-        }
-        if (critLow !== null && critHigh !== null && critLow > critHigh) {
-          errors.push(`${fileName} row ${i + 1} (${code}): critLow (${critLow}) exceeds critHigh (${critHigh}).`);
+        const boundErr = Utils.validateRefBounds(refLow, refHigh, critLow, critHigh);
+        if (boundErr) {
+          errors.push(`${fileName} row ${i + 1} (${code}): ${boundErr}`);
         }
         rows.push({
           code,

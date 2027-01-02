@@ -59,7 +59,7 @@ test("CSV export and import roundtrip preserves metadata, quoted newlines, and r
   const bn = Heme.Storage.parseImportedTableCsv(badNums, "badnums.csv");
   assert.equal(bn.table, null);
   assert.ok(bn.errors.some((e) => e.includes("invalid numeric value")));
-  assert.ok(bn.errors.some((e) => e.includes("exceeds critHigh")));
+  assert.ok(bn.errors.some((e) => e.includes("cannot exceed Crit High")));
 
   // Duplicate code rejected
   const dup = "code,name\nHB,One\nHB,Two\n";

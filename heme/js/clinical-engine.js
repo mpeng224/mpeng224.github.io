@@ -5,12 +5,42 @@
   const num = Utils.toNumOrNull;
   const roundTo = Utils.roundTo;
 
+  const SETTING_MINS = {
+    nrbcCorrectionThreshold: 1,
+    ptMnpt: 0.01,
+    ptIsi: 0.01,
+    ptUln: 0.01,
+    apttUln: 0.01,
+    wbcFieldFactor: 0.01,
+    pltFieldFactor: 0.01,
+    hemoQcPct: 0.01,
+  };
+
   const getSetting = (settings, key) => {
     const def = Config.buildDefaultSettings();
     const raw = isPlainObj(settings) ? settings[key] : undefined;
     if (key === "poikGradingStandard") return raw === "icsh" ? "icsh" : "bcit";
-    const n = Number(raw);
-    return Number.isFinite(n) && n >= 0 ? n : def[key];
+    const n = num(raw);
+    const min = SETTING_MINS[key] ?? 0;
+    return n !== null && n >= min ? n : def[key];
+  };
+
+  const INCOMPATIBLE_PREGNANT_PROFILES = new Set(["adult_male", "newborn", "elderly"]);
+  const resolvePregnancy = (patient) => {
+    const pk = patient?.populationProfile || "adult_combined";
+    const flag = Boolean(patient?.pregnant);
+    const profileMismatch = INCOMPATIBLE_PREGNANT_PROFILES.has(pk) && flag;
+    const isPregnant = pk === "pregnancy_3rd" || (flag && !INCOMPATIBLE_PREGNANT_PROFILES.has(pk));
+    return { isPregnant, profileMismatch };
+  };
+
+  const resolveEffectiveHct = (cbc, manual) => {
+    const manRaw = num(manual?.citrateHct);
+    const cbcRaw = num(cbc?.hct);
+    const manValid = manRaw !== null && manRaw > 0 && manRaw < 1 ? manRaw : null;
+    const cbcValid = cbcRaw !== null && cbcRaw > 0 && cbcRaw < 1 ? cbcRaw : null;
+    const conflict = manValid !== null && cbcValid !== null && Math.abs(manValid - cbcValid) > 0.03;
+    return { value: manValid ?? cbcValid, manValid, cbcValid, conflict };
   };
 
   const getProfileTableRows = (library, profileKey, isPregnant = false) => {
@@ -24,25 +54,32 @@
     const pregTbl = list.find((t) => t.table === "RI-CBC-PE");
     const bfTbl = list.find((t) => t.table === "RI-BF-MAN");
     const rowMap = new Map();
-    if (fallback) fallback.rows.forEach((r) => { rowMap.set(r.code, r); });
+    const baseCodes = new Set();
+    if (coagTbl) coagTbl.rows.forEach((r) => { rowMap.set(r.code, r); });
+    if (bfTbl) bfTbl.rows.forEach((r) => { rowMap.set(r.code, r); });
+    if (fallback) fallback.rows.forEach((r) => { baseCodes.add(r.code); rowMap.set(r.code, r); });
     if (tbl) {
       if (profile.keyPrefix) {
-        // Strictly apply only prefixed rows so newborn/pregnancy defaults never leak into pediatric/elderly
         tbl.rows.forEach((r) => {
           if (r.code.startsWith(profile.keyPrefix)) {
             rowMap.set(r.code.slice(profile.keyPrefix.length), r);
           }
         });
       } else {
+        const ownCodes = new Set();
+        const isSharedTable = tbl.table === "RI-CBC-NP" || tbl.table === "RI-CBC-PE";
         tbl.rows.forEach((r) => {
-          if (!r.code.startsWith("PED_") && !r.code.startsWith("ELD_")) {
+          if (r.code === "FIB_PREG" || r.code.startsWith("PED_") || r.code.startsWith("ELD_")) return;
+          if (!isSharedTable || baseCodes.size === 0 || baseCodes.has(r.code)) {
             rowMap.set(r.code, r);
+            ownCodes.add(r.code);
           }
         });
+        if (profileKey === "newborn" && ownCodes.has("RET_PCT") && !ownCodes.has("RET_ABS")) {
+          rowMap.delete("RET_ABS");
+        }
       }
     }
-    if (coagTbl) coagTbl.rows.forEach((r) => { rowMap.set(r.code, r); });
-    if (bfTbl) bfTbl.rows.forEach((r) => { rowMap.set(r.code, r); });
     if (isPregnant || profileKey === "pregnancy_3rd") {
       const fibPreg = pregTbl?.rows?.find((r) => r.code === "FIB_PREG");
       if (fibPreg) rowMap.set("FIB", fibPreg);
@@ -52,8 +89,8 @@
 
   const flagValue = (val, row, critLowOverride = null, critHighOverride = null, { critHighInclusive = false, refHighInclusive = true } = {}) => {
     if (val === null || !Number.isFinite(val)) return "";
-    const cLo = critLowOverride !== null ? critLowOverride : (row?.critLow ?? null);
-    const cHi = critHighOverride !== null ? critHighOverride : (row?.critHigh ?? null);
+    const cLo = Number.isFinite(critLowOverride) ? critLowOverride : (row?.critLow ?? null);
+    const cHi = Number.isFinite(critHighOverride) ? critHighOverride : (row?.critHigh ?? null);
     const rLo = row?.refLow ?? null;
     const rHi = row?.refHigh ?? null;
     if (rLo === null && rHi === null && cLo === null && cHi === null) return "";
@@ -64,14 +101,21 @@
     return "OK";
   };
 
+  const computeCitratePlt = (raw) => {
+    const v = num(raw);
+    return v !== null && v >= 0 ? roundTo(v * 1.1, 0) : null;
+  };
+
   const evaluateSpecimen = (caseState) => {
     const sp = caseState?.specimen || {};
     const cbc = caseState?.cbc || {};
+    const morph = caseState?.morphology || {};
+    const man = caseState?.manual || {};
     const hemo = caseState?.hemostasis || {};
     const issues = [];
-    const ctx = hasOwn(Config.SPECIMEN_CONTEXTS, sp.specimenContext)
-      ? Config.SPECIMEN_CONTEXTS[sp.specimenContext]
-      : Config.SPECIMEN_CONTEXTS.peripheral_blood;
+    const rawCtx = sp.specimenContext || "peripheral_blood";
+    const validCtx = hasOwn(Config.SPECIMEN_CONTEXTS, rawCtx);
+    const ctx = validCtx ? Config.SPECIMEN_CONTEXTS[rawCtx] : Config.SPECIMEN_CONTEXTS.peripheral_blood;
     const isIrreplaceable = Boolean(ctx.irreplaceable);
     let suitability = "acceptable";
     const setSuit = (next) => {
@@ -79,138 +123,177 @@
       const rank = { acceptable: 0, warn: 1, hold: 2, reject: 3 };
       if (rank[effective] > rank[suitability]) suitability = effective;
     };
+    const emit = (severity, location, message, target = null, suitOverride = null) => {
+      if (suitOverride) setSuit(suitOverride);
+      else if (severity === "ERROR") setSuit("reject");
+      else if (severity === "WARNING") setSuit("warn");
+      addIssue(issues, severity, location, message, target);
+    };
+    const actionPhrase = isIrreplaceable ? "Hold specimen and escalate per SOP." : "Reject and recollect.";
 
-    const hasCbc = [cbc.wbc, cbc.rbc, cbc.hb, cbc.hct, cbc.plt].some((v) => num(v) !== null);
+    if (!validCtx) {
+      emit("ERROR", "Specimen Context", `Unknown specimen context "${rawCtx}".`, "spContext");
+    }
+    const rawTube = sp.tubeType || "edta";
+    const validTube = hasOwn(Config.TUBE_TYPES, rawTube);
+    if (!validTube) {
+      emit("ERROR", "Tube", `Unknown collection tube "${rawTube}".`, "spTubeType");
+    }
+    const tube = validTube ? rawTube : "edta";
+    const rawTemp = sp.storageTemp || "RT";
+    const validTemp = hasOwn(Config.STORAGE_TEMPS, rawTemp);
+    if (!validTemp) {
+      emit("ERROR", "Storage Temp", `Unknown storage temperature "${rawTemp}".`, "spStorageTemp");
+    }
+    const temp = validTemp ? rawTemp : "RT";
+
+    const hasNonPltCbc = [
+      cbc.wbc, cbc.rbc, cbc.hb, cbc.hct, cbc.mcv, cbc.mch, cbc.mchc, cbc.rdw, cbc.mpv,
+      cbc.reticPct, cbc.reticAbs, cbc.nrbcPer100, cbc.nrbcAbs,
+      man.pcvTube1, man.pcvTube2, man.reticSlide1, man.reticSlide2, man.esrMmHr,
+      ...Object.values(morph.diffCounts || {}),
+    ].some((v) => num(v) !== null);
+    const hasCbc = hasNonPltCbc || num(cbc.plt) !== null;
     const hasCoag = [
       hemo.pt, hemo.inr, hemo.aptt, hemo.tt, hemo.reptilase,
       hemo.fibrinogen, hemo.dDimer, hemo.antiXa, hemo.adamts13,
       hemo.mixNpp, hemo.mixPatient, hemo.mixImmediate, hemo.mixControl2h, hemo.mixIncubated2h,
     ].some((v) => num(v) !== null);
+
+    const rawTransitStr = String(sp.transitHours ?? "").trim();
     const transit = num(sp.transitHours);
-    const temp = sp.storageTemp || "RT";
-    const tube = sp.tubeType || "edta";
+    const badTransit = rawTransitStr !== "" && transit === null;
 
     if (sp.unlabeled) {
       if (isIrreplaceable) {
-        setSuit("hold");
-        addIssue(issues, "ERROR", "Specimen", "Unlabeled irreplaceable body fluid: NEVER discard. Hold specimen and contact physician/supervisor for in-person resolution.", "spUnlabeled");
+        emit("ERROR", "Specimen", "Unlabeled irreplaceable body fluid: NEVER discard. Hold specimen and contact physician/supervisor for in-person resolution.", "spUnlabeled", "hold");
       } else if (sp.mislabelResolvedInPerson) {
-        setSuit("warn");
-        addIssue(issues, "WARNING", "Specimen", "Labeling discrepancy documented as resolved in person per SOP.", "spUnlabeled");
+        emit("WARNING", "Specimen", "Labeling discrepancy documented as resolved in person per SOP.", "spUnlabeled", "warn");
       } else {
-        setSuit("reject");
-        addIssue(issues, "ERROR", "Specimen", "Unlabeled or mislabeled peripheral blood specimen: reject and request recollection.", "spUnlabeled");
+        emit("ERROR", "Specimen", "Unlabeled or mislabeled peripheral blood specimen: reject and request recollection.", "spUnlabeled", "reject");
       }
     }
 
-    if (sp.clotted && tube !== "serum") {
+    if (sp.clotted && (tube !== "serum" || isIrreplaceable)) {
       if (isIrreplaceable) {
-        setSuit("hold");
-        addIssue(issues, "ERROR", "Specimen", "Clot detected in irreplaceable fluid: do NOT discard; report with comment that cell counts may be falsely decreased.", "spClotted");
+        emit("ERROR", "Specimen", "Clot detected in irreplaceable fluid: do NOT discard; report with comment that cell counts may be falsely decreased.", "spClotted", "hold");
       } else {
-        setSuit("reject");
-        addIssue(issues, "ERROR", "Specimen", "Clotted specimen invalidates CBC (trapped cells/platelets) and coagulation testing. Request recollection.", "spClotted");
+        emit("ERROR", "Specimen", "Clotted specimen invalidates CBC (trapped cells/platelets) and coagulation testing. Request recollection.", "spClotted", "reject");
       }
+    }
+
+    if (validTube && validCtx && !ctx.validTubes.includes(tube)) {
+      if (isIrreplaceable) {
+        emit("WARNING", "Tube / Context", `${Config.TUBE_TYPES[tube].label} is not standard for ${ctx.label}. Verify fluid integrity before reporting.`, "spTubeType");
+      } else if (tube === "body_fluid" && (hasCbc || hasCoag)) {
+        emit("ERROR", "Tube / Context", `Sterile body fluid tube lacks anticoagulant and cannot be used for peripheral blood CBC or coagulation studies. ${actionPhrase}`, "spTubeType");
+      } else if (tube === "body_fluid") {
+        emit("WARNING", "Tube / Context", `Sterile body fluid tube selected with Peripheral Blood context — verify specimen context.`, "spTubeType");
+      }
+    }
+    if (isIrreplaceable && hasOwn(Config.BODY_FLUID_TYPES, man.hemoFluidType) && man.hemoFluidType !== "peripheral_blood" && man.hemoFluidType !== rawCtx) {
+      emit("WARNING", "Fluid Context Mismatch", `Specimen context is ${rawCtx} but Manual tab fluid type is ${man.hemoFluidType}.`, "spContext");
     }
 
     if (tube === "edta" && hasCoag) {
-      setSuit("reject");
-      addIssue(issues, "ERROR", "Tube / Coag", "EDTA irreversibly chelates Ca²⁺ and invalidates coagulation tests (falsely prolonged PT/aPTT and ↓ fibrinogen). Use 3.2% sodium citrate (light blue).", "spTubeType");
+      emit("ERROR", "Tube / Coag", `EDTA irreversibly chelates Ca²⁺ and invalidates coagulation tests (falsely prolonged PT/aPTT and ↓ fibrinogen). Use 3.2% sodium citrate (light blue). ${actionPhrase}`, "spTubeType");
     }
-    if (tube === "citrate" && hasCbc && num(sp.citrateRecollectPlt) === null) {
-      setSuit("warn");
-      addIssue(issues, "WARNING", "Tube / CBC", "3.2% sodium citrate dilutes whole blood 9:1; do NOT report routine CBC counts from citrate without correcting PLT (×1.1) or recollecting in EDTA.", "spTubeType");
+    if (tube === "citrate" && (hasNonPltCbc || (num(cbc.plt) !== null && num(sp.citrateRecollectPlt) === null))) {
+      emit("WARNING", "Tube / CBC", "3.2% sodium citrate dilutes whole blood 9:1; do NOT report routine CBC counts from citrate without correcting PLT (×1.1) or recollecting in EDTA.", "spTubeType");
     }
     if (tube === "heparin" && hasCbc) {
-      setSuit("warn");
-      addIssue(issues, "WARNING", "Tube / CBC", "Heparin tube is unsuitable for routine CBC and Wright-Giemsa PBF (staining artefact and platelet clumping). Prefer EDTA.", "spTubeType");
+      emit("WARNING", "Tube / CBC", "Heparin tube is unsuitable for routine CBC and Wright-Giemsa PBF (staining artefact and platelet clumping). Prefer EDTA.", "spTubeType");
     }
     if (tube === "heparin" && hasCoag) {
-      setSuit("reject");
-      addIssue(issues, "ERROR", "Tube / Coag", "Heparin accelerates antithrombin and invalidates PT/aPTT/TT/Anti-Xa testing. Use 3.2% sodium citrate.", "spTubeType");
+      emit("ERROR", "Tube / Coag", `Heparin accelerates antithrombin and invalidates PT/aPTT/TT/Anti-Xa testing. Use 3.2% sodium citrate. ${actionPhrase}`, "spTubeType");
     }
     if (tube === "serum" && (hasCbc || hasCoag)) {
-      setSuit("reject");
-      addIssue(issues, "ERROR", "Tube", "Serum tube contains no anticoagulant and cannot be used for CBC or coagulation studies.", "spTubeType");
+      emit("ERROR", "Tube", `Serum tube contains no anticoagulant and cannot be used for CBC or coagulation studies. ${actionPhrase}`, "spTubeType");
     }
     if (tube === "citrate" && !sp.fillRatioOk) {
-      setSuit("reject");
-      addIssue(issues, "ERROR", "Citrate Fill Ratio", "Underfilled/overfilled light-blue citrate tube violates the required 9:1 blood:citrate ratio and alters PT/aPTT. Reject and recollect.", "spFillRatioOk");
+      emit("ERROR", "Citrate Fill Ratio", `Underfilled/overfilled light-blue citrate tube violates the required 9:1 blood:citrate ratio and alters PT/aPTT. ${actionPhrase}`, "spFillRatioOk");
     } else if (tube !== "citrate" && num(sp.citrateRecollectPlt) !== null && !sp.fillRatioOk) {
-      setSuit("warn");
-      addIssue(issues, "WARNING", "Citrate Fill Ratio", "Citrate 9:1 fill ratio is unchecked for the citrate recollect PLT tube; verify proper fill before applying the ×1.1 multiplier.", "spFillRatioOk");
+      emit("WARNING", "Citrate Fill Ratio", "Citrate 9:1 fill ratio is unchecked for the citrate recollect PLT tube; verify proper fill before applying the ×1.1 multiplier.", "spFillRatioOk");
     }
 
     if (sp.hemolyzed) {
-      setSuit("warn");
-      addIssue(issues, "WARNING", "Integrity", "Hemolyzed specimen: falsely elevates MCHC, invalidates microhematocrit (pink plasma), and may activate or shorten coagulation times.", "spHemolyzed");
+      emit("WARNING", "Integrity", "Hemolyzed specimen: falsely elevates MCHC, invalidates microhematocrit (pink plasma), and may activate or shorten coagulation times.", "spHemolyzed");
+    } else if (man.pcvPlasmaAppearance === "pink") {
+      emit("WARNING", "Integrity", "Pink plasma observed in manual microhematocrit indicates hemolysis — verify CBC MCHC and specimen integrity.", "spHemolyzed");
     }
     if (sp.lipemic) {
-      setSuit("warn");
-      addIssue(issues, "WARNING", "Integrity", "Lipemic specimen: turbidity falsely elevates photometric Hb and MCHC, and interferes with optical clot detection.", "spLipemic");
+      emit("WARNING", "Integrity", "Lipemic specimen: turbidity falsely elevates photometric Hb and MCHC, and interferes with optical clot detection.", "spLipemic");
     }
     if (sp.icteric) {
-      setSuit("warn");
-      addIssue(issues, "WARNING", "Integrity", "Icteric specimen: hyperbilirubinemia may interfere with optical Hb/MCHC and optical coagulation endpoints.", "spIcteric");
+      emit("WARNING", "Integrity", "Icteric specimen: hyperbilirubinemia may interfere with optical Hb/MCHC and optical coagulation endpoints.", "spIcteric");
     }
 
     if (temp === "frozen" && hasCbc) {
-      setSuit("reject");
-      addIssue(issues, "ERROR", "Storage Temp", "Frozen whole blood lyses RBCs/WBCs and cannot be used for CBC or PBF.", "spStorageTemp");
+      emit("ERROR", "Storage Temp", `Frozen whole blood lyses RBCs/WBCs and cannot be used for CBC or PBF. ${actionPhrase}`, "spStorageTemp");
     }
     if (temp === "4C" && hasCoag) {
-      setSuit("warn");
-      addIssue(issues, "WARNING", "Storage Temp (Coag)", "Whole-blood citrate refrigerated at 4–8 °C causes cold activation of FVII, vWF loss, and platelet activation — store unspun citrate at RT (18–25 °C).", "spStorageTemp");
+      emit("WARNING", "Storage Temp (Coag)", "Whole-blood citrate refrigerated at 4–8 °C causes cold activation of FVII, vWF loss, and platelet activation — store unspun citrate at RT (18–25 °C).", "spStorageTemp");
     }
 
-    if (transit !== null && transit < 0) {
-      addIssue(issues, "ERROR", "Stability", "Hours since draw cannot be negative.", "spTransitHours");
+    if (badTransit) {
+      emit("ERROR", "Stability", `Invalid hours since draw "${rawTransitStr}". Enter a non-negative number.`, "spTransitHours");
+    } else if (transit !== null && transit < 0) {
+      emit("ERROR", "Stability", "Hours since draw cannot be negative.", "spTransitHours");
     } else if (transit !== null && transit >= 0) {
       if (hasCbc && temp === "RT" && transit > 6) {
-        addIssue(issues, "WARNING", "Stability (CBC)", `Whole blood at RT for ${transit} h exceeds the 6 h CLSI CBC stability limit (cells swell, raising MCV/Hct).`, "spTransitHours");
+        emit("WARNING", "Stability (CBC)", `Whole blood at RT for ${transit} h exceeds the 6 h CLSI CBC stability limit (cells swell, raising MCV/Hct).`, "spTransitHours");
       } else if (hasCbc && temp === "4C" && transit > 24) {
-        addIssue(issues, "WARNING", "Stability (CBC)", `Whole blood at 4–8 °C for ${transit} h exceeds the 24 h CLSI CBC stability limit.`, "spTransitHours");
+        emit("WARNING", "Stability (CBC)", `Whole blood at 4–8 °C for ${transit} h exceeds the 24 h CLSI CBC stability limit.`, "spTransitHours");
       }
       if (hasCbc && transit > 3) {
-        addIssue(issues, "INFO", "Stability (PBF)", `Specimen age ${transit} h exceeds the ideal 3 h window for peripheral blood film preparation.`, "spTransitHours");
+        emit("INFO", "Stability (PBF)", `Specimen age ${transit} h exceeds the ideal 3 h window for peripheral blood film preparation.`, "spTransitHours");
       }
-      if (hasCoag) {
+      if (hasCoag && temp !== "frozen") {
         const isUfh = hemo.anticoagContext === "ufh";
-        if (isUfh && num(hemo.aptt) !== null && transit > 1) {
-          setSuit("reject");
-          addIssue(issues, "ERROR", "Stability (UFH aPTT)", `Unspun UFH specimen aged ${transit} h exceeds 1 h stability (PF4 neutralizes heparin → falsely shortened aPTT).`, "spTransitHours");
-        } else if (num(hemo.aptt) !== null && transit > 4) {
-          setSuit("reject");
-          addIssue(issues, "ERROR", "Stability (aPTT)", `aPTT specimen aged ${transit} h exceeds 4 h RT stability limit (labile Factors V/VIII degrade).`, "spTransitHours");
+        const hasApttOrMix = [hemo.aptt, hemo.mixNpp, hemo.mixPatient, hemo.mixImmediate, hemo.mixControl2h, hemo.mixIncubated2h].some((v) => num(v) !== null);
+        const hasPtOrInr = num(hemo.pt) !== null || num(hemo.inr) !== null;
+        if (isUfh && (hasApttOrMix || num(hemo.antiXa) !== null) && transit > 1) {
+          emit("ERROR", "Stability (UFH)", `Unspun UFH specimen aged ${transit} h exceeds 1 h stability (PF4 neutralizes heparin → falsely shortened aPTT / low Anti-Xa). ${actionPhrase}`, "spTransitHours");
+        } else if (hasApttOrMix && transit > 4) {
+          emit("ERROR", "Stability (aPTT)", `aPTT / mixing specimen aged ${transit} h exceeds 4 h stability limit (labile Factors V/VIII degrade). ${actionPhrase}`, "spTransitHours");
         }
-        if (num(hemo.pt) !== null && transit > 24) {
-          setSuit("reject");
-          addIssue(issues, "ERROR", "Stability (PT)", `PT specimen aged ${transit} h exceeds 24 h RT stability limit.`, "spTransitHours");
+        if ((hasPtOrInr || num(hemo.tt) !== null || num(hemo.fibrinogen) !== null || num(hemo.adamts13) !== null) && transit > 24) {
+          emit("ERROR", "Stability (Coag)", `Coagulation specimen aged ${transit} h exceeds 24 h RT stability limit. ${actionPhrase}`, "spTransitHours");
         }
       }
     }
 
     let correctedCitratePlt = null;
+    const rawCitPltStr = String(sp.citrateRecollectPlt ?? "").trim();
     const rawCitPlt = num(sp.citrateRecollectPlt);
-    if (rawCitPlt !== null && rawCitPlt < 0) {
-      addIssue(issues, "ERROR", "EDTA Clumping Recollect", "Citrate recollect PLT count cannot be negative.", "spCitrateRecollectPlt");
+    const hasClumps = Boolean(sp.edtaClumpsSeen) || (Array.isArray(morph.wbcFlags) && morph.wbcFlags.includes("platelet_clumps"));
+    if (rawCitPltStr !== "" && rawCitPlt === null) {
+      emit("ERROR", "EDTA Clumping Recollect", `Invalid citrate recollect PLT "${rawCitPltStr}". Enter a non-negative number.`, "spCitrateRecollectPlt");
+    } else if (rawCitPlt !== null && rawCitPlt < 0) {
+      emit("ERROR", "EDTA Clumping Recollect", "Citrate recollect PLT count cannot be negative.", "spCitrateRecollectPlt");
     } else if (rawCitPlt !== null && rawCitPlt >= 0) {
-      correctedCitratePlt = roundTo(rawCitPlt * 1.1, 0);
+      correctedCitratePlt = computeCitratePlt(rawCitPlt);
       const smearNote = sp.citrateSmearChecked ? " Citrate smear verified free of clumps." : " Confirm citrate smear shows no residual clumps before releasing.";
-      addIssue(issues, "INFO", "EDTA Clumping Recollect", `Citrate PLT (${rawCitPlt}) × 1.1 = ${correctedCitratePlt} ×10⁹/L. Use citrate smear STRICTLY to confirm clumping resolved — never for RBC morphology or WBC differential.${smearNote}`, "spCitrateRecollectPlt");
-    } else if (sp.edtaClumpsSeen) {
-      addIssue(issues, "WARNING", "EDTA Pseudothrombocytopenia", "EDTA platelet clumps/satellitism noted: recollect in 3.2% sodium citrate and multiply analyzer PLT × 1.1.", "spCitrateRecollectPlt");
+      emit("INFO", "EDTA Clumping Recollect", `Citrate PLT (${rawCitPlt}) × 1.1 = ${correctedCitratePlt} ×10⁹/L. Use citrate smear STRICTLY to confirm clumping resolved — never for RBC morphology or WBC differential.${smearNote}`, "spCitrateRecollectPlt");
+    } else if (hasClumps) {
+      emit("WARNING", "EDTA Pseudothrombocytopenia", "EDTA platelet clumps/satellitism noted: recollect in 3.2% sodium citrate and multiply analyzer PLT × 1.1.", "spCitrateRecollectPlt");
     }
 
-    const hctVal = num(cbc.hct) ?? num(caseState?.manual?.citrateHct);
-    const critHctAdjustNeeded = hctVal !== null && hctVal > 0.55 && hctVal < 1 && hasCoag && !sp.highHctAdjusted;
+    const effHct = resolveEffectiveHct(cbc, man);
+    const hctVal = effHct.value;
+    if (effHct.conflict) {
+      emit("WARNING", "Hct Consistency", `Tab 1 CBC Hct (${effHct.cbcValid.toFixed(2)} L/L) differs from Manual citrate Hct (${effHct.manValid.toFixed(2)} L/L). Confirm which Hct applies to the citrate tube.`, "manCitrateHct");
+    }
+    const critHctAdjustNeeded = hctVal !== null && hctVal > 0.55 && hasCoag && !sp.highHctAdjusted;
     if (critHctAdjustNeeded) {
-      setSuit("reject");
-      addIssue(issues, "ERROR", "High Hct Citrate Ratio", `Hct ${hctVal.toFixed(2)} L/L (>0.55 L/L) leaves excess free citrate in a standard 9:1 tube, falsely prolonging PT/aPTT. Adjust citrate volume (see Manual tab, CLSI H21).`, "spHighHctAdjusted");
+      emit("ERROR", "High Hct Citrate Ratio", `Hct ${hctVal.toFixed(2)} L/L (>0.55 L/L) leaves excess free citrate in a standard 9:1 tube, falsely prolonging PT/aPTT. Adjust citrate volume (see Manual tab, CLSI H21).`, "spHighHctAdjusted");
+    } else if (sp.highHctAdjusted && hctVal !== null && hctVal <= 0.55) {
+      emit("WARNING", "High Hct Citrate Ratio", `Hct ${hctVal.toFixed(2)} L/L (≤0.55 L/L) does not require CLSI H21 citrate reduction; verify tube was not unnecessarily adjusted.`, "spHighHctAdjusted");
     }
 
     return {
       suitability,
+      reportable: suitability !== "reject" && suitability !== "hold",
       isIrreplaceable,
       correctedCitratePlt,
       critHctAdjustNeeded,
@@ -228,10 +311,11 @@
     const reflexTriggers = [];
     const hrTriggers = [];
 
-    if (pt.populationProfile === "adult_male" && pt.pregnant) {
-      addIssue(issues, "WARNING", "Profile / Pregnancy", "Pregnant flag is checked with Adult Male profile — verify patient profile (Pregnancy 3rd Tri or Adult Female).", "ptPregnant");
+    const preg = resolvePregnancy(pt);
+    if (preg.profileMismatch) {
+      addIssue(issues, "WARNING", "Profile / Pregnancy", `Pregnant flag is checked with ${Config.POPULATION_PROFILES[pt.populationProfile]?.label || pt.populationProfile} profile — verify patient profile (Pregnancy 3rd Tri or Adult Female).`, "ptPregnant");
     }
-    const isPregnant = pt.populationProfile === "pregnancy_3rd" || Boolean(pt.pregnant);
+    const isPregnant = preg.isPregnant;
     const { profile, rowMap } = getProfileTableRows(library, pt.populationProfile || "adult_combined", isPregnant);
     const critHbLowSetting = getSetting(settings, "critHbLow");
     const defaultCritHb = Config.buildDefaultSettings().critHbLow;
@@ -245,10 +329,10 @@
     const rotTol = getSetting(settings, "ruleOfThreeTol");
     const nrbcThreshold = getSetting(settings, "nrbcCorrectionThreshold");
 
-    const posNum = (raw, label, target) => {
+    const posNum = (raw, label, target, { allowZero = true } = {}) => {
       const v = num(raw);
-      if (v !== null && v < 0) {
-        addIssue(issues, "ERROR", "Input Range", `${label} cannot be negative.`, target);
+      if (v !== null && (allowZero ? v < 0 : v <= 0)) {
+        addIssue(issues, "ERROR", "Input Range", `${label} ${allowZero ? "cannot be negative" : "must be > 0"}.`, target);
         return null;
       }
       return v;
@@ -258,71 +342,98 @@
     const rbc = posNum(cbc.rbc, "RBC", "cbcRbc");
     const hb = posNum(cbc.hb, "Hemoglobin", "cbcHb");
     let hct = posNum(cbc.hct, "Hematocrit", "cbcHct");
-    if (hct !== null && hct > 1) {
-      addIssue(issues, "ERROR", "Unit Check (Hct)", `Hematocrit ${hct} exceeds 1.0 L/L — enter SI decimal fraction (e.g., 0.42 instead of 42%).`, "cbcHct");
+    if (hct !== null && hct >= 1) {
+      addIssue(issues, "ERROR", "Unit Check (Hct)", `Hematocrit ${hct} must be an SI decimal fraction < 1.0 L/L (e.g., 0.42 instead of 42%).`, "cbcHct");
       hct = null;
     }
-    const mcvIn = posNum(cbc.mcv, "MCV", "cbcMcv");
-    const mchIn = posNum(cbc.mch, "MCH", "cbcMch");
-    const mchcIn = posNum(cbc.mchc, "MCHC", "cbcMchc");
-    const rdw = posNum(cbc.rdw, "RDW", "cbcRdw");
+    const mcvIn = posNum(cbc.mcv, "MCV", "cbcMcv", { allowZero: false });
+    const mchIn = posNum(cbc.mch, "MCH", "cbcMch", { allowZero: false });
+    const mchcIn = posNum(cbc.mchc, "MCHC", "cbcMchc", { allowZero: false });
+    const rdw = posNum(cbc.rdw, "RDW", "cbcRdw", { allowZero: false });
     const pltRaw = posNum(cbc.plt, "PLT", "cbcPlt");
-    const mpv = posNum(cbc.mpv, "MPV", "cbcMpv");
+    const mpv = posNum(cbc.mpv, "MPV", "cbcMpv", { allowZero: false });
     const reticPct = posNum(cbc.reticPct, "Reticulocytes (%)", "cbcReticPct");
     const reticAbsIn = posNum(cbc.reticAbs, "Reticulocytes (Abs)", "cbcReticPct");
     const nrbcCbc = posNum(cbc.nrbcPer100, "nRBC (/100 WBC)", "cbcNrbc");
     const nrbcMorph = posNum(morph.nrbcDiffCount, "PBF nRBC (/100 WBC)", "morphNrbcDiff");
     const nrbcAbs = posNum(cbc.nrbcAbs, "nRBC (Abs)", "cbcNrbc");
-    const priorHb = posNum(cbc.priorHb24h, "Prior Hb", "cbcPriorHb24h");
+    const priorHb = posNum(cbc.priorHb24h, "Prior Hb", "cbcPriorHb24h", { allowZero: false });
     const priorPlt = posNum(cbc.priorPlt24h, "Prior PLT", "cbcPriorPlt24h");
 
-    const citRec = num(sp.citrateRecollectPlt);
-    const activePlt = citRec !== null && citRec >= 0 ? roundTo(citRec * 1.1, 0) : pltRaw;
-    const usingCitratePlt = citRec !== null && citRec >= 0;
+    if (rbc === 0 && ((hb !== null && hb > 0) || (hct !== null && hct > 0))) {
+      addIssue(issues, "ERROR", "Input Range", "RBC cannot be 0 when Hemoglobin or Hematocrit is positive.", "cbcRbc");
+    }
+
+    const citRecPlt = computeCitratePlt(sp.citrateRecollectPlt);
+    const citTubeInvalid = (sp.tubeType === "citrate" && !sp.fillRatioOk) || sp.tubeType === "serum";
+    const usingCitratePlt = citRecPlt !== null && !citTubeInvalid;
+    const activePlt = usingCitratePlt ? citRecPlt : pltRaw;
 
     const calcMcv = hct !== null && hct > 0 && rbc !== null && rbc > 0 ? roundTo((hct * 1000) / rbc, 1) : null;
     const calcMch = hb !== null && hb > 0 && rbc !== null && rbc > 0 ? roundTo(hb / rbc, 1) : null;
     const calcMchc = hb !== null && hb > 0 && hct !== null && hct > 0 ? roundTo(hb / hct, 0) : null;
 
+    if (hb !== null && hb > 0 && calcMchc !== null && calcMchc < 150) {
+      addIssue(issues, "ERROR", "Unit Check (Hb)", `Calculated MCHC ${calcMchc} g/L is implausibly low — verify Hemoglobin (${hb}) is entered in Canadian SI g/L (e.g., 136 instead of 13.6 g/dL).`, "cbcHb");
+    }
+
     const mcv = mcvIn !== null ? mcvIn : calcMcv;
     const mch = mchIn !== null ? mchIn : calcMch;
     const mchc = mchcIn !== null ? mchcIn : calcMchc;
 
-    if (mcvIn !== null && calcMcv !== null && Math.abs(mcvIn - calcMcv) > Math.max(2.0, calcMcv * 0.03)) {
+    const mcvMismatch = mcvIn !== null && calcMcv !== null && Math.abs(mcvIn - calcMcv) > Math.max(2.0, calcMcv * 0.03);
+    const mchMismatch = mchIn !== null && calcMch !== null && Math.abs(mchIn - calcMch) > Math.max(1.0, calcMch * 0.04);
+    const mchcMismatch = mchcIn !== null && calcMchc !== null && Math.abs(mchcIn - calcMchc) > 10;
+    if (mcvMismatch) {
       addIssue(issues, "WARNING", "Indices Check", `Entered MCV (${mcvIn} fL) differs from calculated Hct×1000/RBC (${calcMcv} fL).`, "cbcMcv");
     }
-    if (mchIn !== null && calcMch !== null && Math.abs(mchIn - calcMch) > Math.max(1.0, calcMch * 0.04)) {
+    if (mchMismatch) {
       addIssue(issues, "WARNING", "Indices Check", `Entered MCH (${mchIn} pg) differs from calculated Hb/RBC (${calcMch} pg).`, "cbcMch");
     }
-    if (mchcIn !== null && calcMchc !== null && Math.abs(mchcIn - calcMchc) > 10) {
+    if (mchcMismatch) {
       addIssue(issues, "WARNING", "Indices Check", `Entered MCHC (${mchcIn} g/L) differs from calculated Hb/Hct (${calcMchc} g/L).`, "cbcMchc");
     }
 
-    // nRBC correction: when only nrbcAbs is given, TNC includes nRBCs so true WBC = wbc - nrbcAbs
+    if (nrbcAbs !== null && wbc !== null && nrbcAbs >= wbc) {
+      addIssue(issues, "ERROR", "nRBC Count", `Absolute nRBC (${nrbcAbs}) must be less than total nucleated cell count (${wbc}).`, "cbcNrbc");
+    }
+    if (nrbcMorph === 0 && nrbcCbc !== null && nrbcCbc > 0) {
+      addIssue(issues, "WARNING", "nRBC Consistency", `PBF nRBC (0/100 WBC) overrides CBC nRBC (${nrbcCbc}/100 WBC). Confirm whether nRBC correction should be suppressed.`, "morphNrbcDiff");
+    } else if (nrbcMorph !== null && nrbcCbc !== null && Math.abs(nrbcMorph - nrbcCbc) >= 5) {
+      addIssue(issues, "WARNING", "nRBC Consistency", `PBF nRBC (${nrbcMorph}/100 WBC) differs from CBC nRBC (${nrbcCbc}/100 WBC).`, "morphNrbcDiff");
+    }
+
     let nrbcPer100 = null;
+    let nrbcSource = "";
     let nrbcCorrected = false;
     let correctedWbc = null;
     if (nrbcMorph !== null) {
       nrbcPer100 = nrbcMorph;
+      nrbcSource = "morph";
     } else if (nrbcCbc !== null) {
       nrbcPer100 = nrbcCbc;
-    } else if (nrbcAbs !== null && wbc !== null && wbc > 0) {
-      if (nrbcAbs < wbc) {
-        const trueWbc = wbc - nrbcAbs;
-        nrbcPer100 = roundTo((nrbcAbs / trueWbc) * 100, 1);
-      } else {
-        addIssue(issues, "ERROR", "nRBC Count", `Absolute nRBC (${nrbcAbs}) must be less than total nucleated cell count (${wbc}).`, "cbcNrbc");
+      nrbcSource = "cbc";
+    } else if (nrbcAbs !== null && wbc !== null && wbc > 0 && nrbcAbs < wbc) {
+      const trueWbc = wbc - nrbcAbs;
+      nrbcPer100 = roundTo((nrbcAbs / trueWbc) * 100, 1);
+      nrbcSource = "abs";
+    }
+    if (nrbcSource !== "abs" && nrbcAbs !== null && wbc !== null && nrbcAbs < wbc && nrbcPer100 !== null) {
+      const impliedFromAbs = roundTo((nrbcAbs / (wbc - nrbcAbs)) * 100, 1);
+      if (Math.abs(impliedFromAbs - nrbcPer100) >= 5) {
+        addIssue(issues, "WARNING", "nRBC Consistency", `Absolute nRBC (${nrbcAbs} ×10⁹/L) implies ${impliedFromAbs}/100 WBC vs active ${nrbcPer100}/100 WBC.`, "cbcNrbc");
       }
     }
 
-    if (wbc !== null && wbc > 0 && nrbcPer100 !== null && nrbcPer100 >= nrbcThreshold && nrbcPer100 >= 0) {
+    if (wbc !== null && wbc > 0 && nrbcPer100 !== null && nrbcPer100 > 0 && nrbcPer100 >= nrbcThreshold) {
       nrbcCorrected = true;
-      correctedWbc = nrbcMorph === null && nrbcCbc === null && nrbcAbs !== null && nrbcAbs < wbc
+      correctedWbc = nrbcSource === "abs"
         ? roundTo(wbc - nrbcAbs, 2)
         : roundTo((wbc * 100) / (nrbcPer100 + 100), 2);
       addIssue(issues, "INFO", "nRBC Correction", `nRBCs ${nrbcPer100}/100 WBC (≥${nrbcThreshold}): Corrected WBC = ${correctedWbc} ×10⁹/L. Use uncorrected WBC (${wbc}) for PBF estimate QC and corrected WBC for flagging and absolute diff.`, "cbcWbc");
     }
     const effectiveWbcForDiff = nrbcCorrected && correctedWbc !== null ? correctedWbc : wbc;
+    const computedRetAbs = reticAbsIn !== null ? reticAbsIn : (reticPct !== null && rbc !== null && rbc > 0 ? roundTo(reticPct * rbc * 10, 0) : null);
 
     const flags = {
       wbc: flagValue(effectiveWbcForDiff, rowMap.get("WBC")),
@@ -336,25 +447,26 @@
       plt: flagValue(activePlt, rowMap.get("PLT"), critPltLow, critPltHigh),
       mpv: flagValue(mpv, rowMap.get("MPV")),
       reticPct: flagValue(reticPct, rowMap.get("RET_PCT")),
-      reticAbs: flagValue(reticAbsIn !== null ? reticAbsIn : (reticPct !== null && rbc !== null ? roundTo(reticPct * rbc * 10, 0) : null), rowMap.get("RET_ABS")),
+      reticAbs: flagValue(computedRetAbs, rowMap.get("RET_ABS")),
       nrbcAbs: flagValue(nrbcAbs, rowMap.get("NRBC_ABS")),
     };
 
-    const computedRetAbs = reticAbsIn !== null ? reticAbsIn : (reticPct !== null && rbc !== null ? roundTo(reticPct * rbc * 10, 0) : null);
-
+    const hbCritHigh = rowMap.get("HB")?.critHigh ?? null;
     if (hb !== null) {
-      if (hb < critHbLow) {
+      if (flags.hb === "CRIT-L") {
         const msg = `Critical low Hemoglobin (${hb} g/L < ${critHbLow} g/L). Immediate physician notification and PBF review required.`;
         criticals.push(msg);
         reflexTriggers.push("Critical low Hb");
         addIssue(issues, "ERROR", "Critical Hb", msg, "cbcHb");
-      } else if (rowMap.get("HB")?.critHigh !== null && rowMap.get("HB")?.critHigh !== undefined && hb > rowMap.get("HB").critHigh) {
-        const msg = `Critical high Hemoglobin (${hb} g/L > ${rowMap.get("HB").critHigh} g/L). Immediate notification and PBF review required.`;
+      } else if (flags.hb === "CRIT-H") {
+        const msg = `Critical high Hemoglobin (${hb} g/L > ${hbCritHigh} g/L). Immediate notification and PBF review required.`;
         criticals.push(msg);
         reflexTriggers.push("Critical high Hb");
         addIssue(issues, "ERROR", "Critical Hb", msg, "cbcHb");
-      } else if (hb < 90 || hb > 210) {
+      } else if (!isNewbornProfile && (hb < 90 || hb > 210)) {
         reflexTriggers.push(`Abnormal Hb (${hb} g/L)`);
+      } else if (isNewbornProfile && (flags.hb === "L" || flags.hb === "H")) {
+        reflexTriggers.push(`Abnormal newborn Hb (${hb} g/L)`);
       }
     }
 
@@ -362,21 +474,23 @@
       if (flags.hct === "CRIT-L") {
         const msg = `Critical low Hematocrit (${hct} L/L < ${rowMap.get("HCT").critLow}). Immediate notification required.`;
         criticals.push(msg);
+        reflexTriggers.push("Critical low Hct");
         addIssue(issues, "ERROR", "Critical Hct", msg, "cbcHct");
       } else if (flags.hct === "CRIT-H") {
         const msg = `Critical high Hematocrit (${hct} L/L > ${rowMap.get("HCT").critHigh}). Hyperviscosity / polycythemia alert.`;
         criticals.push(msg);
+        reflexTriggers.push("Critical high Hct");
         addIssue(issues, "ERROR", "Critical Hct", msg, "cbcHct");
       }
     }
 
     if (activePlt !== null) {
-      if (activePlt < critPltLow) {
+      if (flags.plt === "CRIT-L") {
         const msg = `Critical low Platelets (${activePlt} ×10⁹/L < ${critPltLow} ×10⁹/L). Check smear for clumps; immediate notification required.`;
         criticals.push(msg);
         reflexTriggers.push("Critical low PLT");
         addIssue(issues, "ERROR", "Critical PLT", msg, "cbcPlt");
-      } else if (activePlt > critPltHigh) {
+      } else if (flags.plt === "CRIT-H") {
         const msg = `Critical high Platelets (${activePlt} ×10⁹/L > ${critPltHigh} ×10⁹/L). Immediate notification and PBF review required.`;
         criticals.push(msg);
         reflexTriggers.push("Critical high PLT");
@@ -398,6 +512,8 @@
         criticals.push(msg);
         reflexTriggers.push("PLT delta ≥50%/24h");
         addIssue(issues, "ERROR", "Delta Check (PLT)", msg, "cbcPriorPlt24h");
+      } else if (pltDeltaPct <= -100) {
+        addIssue(issues, "WARNING", "Delta Check (PLT)", `PLT rose ${Math.abs(pltDeltaPct)}% in 24 h (${priorPlt} → ${activePlt} ×10⁹/L). Confirm patient ID, transfusion history, or specimen mix-up.`, "cbcPriorPlt24h");
       }
     }
 
@@ -406,6 +522,8 @@
       hbDelta = roundTo(priorHb - hb, 1);
       if (hbDelta >= 20) {
         addIssue(issues, "WARNING", "Delta Check (Hb)", `Hb fell ${hbDelta} g/L in 24 h (${priorHb} → ${hb} g/L). Confirm patient ID, IV dilution, or acute bleeding/hemolysis.`, "cbcPriorHb24h");
+      } else if (hbDelta <= -20) {
+        addIssue(issues, "WARNING", "Delta Check (Hb)", `Hb rose ${Math.abs(hbDelta)} g/L in 24 h (${priorHb} → ${hb} g/L). Confirm patient ID, transfusion history, or specimen mix-up.`, "cbcPriorHb24h");
       }
     }
 
@@ -413,29 +531,42 @@
       if (flags.wbc === "CRIT-L") {
         const msg = `Critical leukopenia (WBC ${effectiveWbcForDiff} ×10⁹/L). Immediate notification required.`;
         criticals.push(msg);
+        reflexTriggers.push("Critical low WBC");
         addIssue(issues, "ERROR", "Critical WBC", msg, "cbcWbc");
       } else if (flags.wbc === "CRIT-H") {
         const msg = `Critical leukocytosis (WBC ${effectiveWbcForDiff} ×10⁹/L). Urgent PBF review for leukemia/leukostasis.`;
         criticals.push(msg);
+        reflexTriggers.push("Critical high WBC");
         addIssue(issues, "ERROR", "Critical WBC", msg, "cbcWbc");
       }
-      if (effectiveWbcForDiff < 2.0 || effectiveWbcForDiff > 25.0) reflexTriggers.push(`Abnormal WBC (${effectiveWbcForDiff} ×10⁹/L)`);
+      if (!isNewbornProfile && (effectiveWbcForDiff < 2.0 || effectiveWbcForDiff > 25.0)) {
+        reflexTriggers.push(`Abnormal WBC (${effectiveWbcForDiff} ×10⁹/L)`);
+      } else if (isNewbornProfile && (flags.wbc === "L" || flags.wbc === "H")) {
+        reflexTriggers.push(`Abnormal newborn WBC (${effectiveWbcForDiff} ×10⁹/L)`);
+      }
     }
 
-    if (mcv !== null && (mcv < 75 || mcv > 105)) reflexTriggers.push(`Extreme MCV (${mcv} fL)`);
-    if (rdw !== null && rdw > 18) reflexTriggers.push(`Elevated RDW (${rdw}%)`);
-    if (nrbcPer100 !== null && nrbcPer100 >= 1) reflexTriggers.push(`nRBCs present (${nrbcPer100}/100 WBC)`);
+    if (mcv !== null && ((!isNewbornProfile && (mcv < 75 || mcv > 105)) || (isNewbornProfile && (flags.mcv === "L" || flags.mcv === "H")))) {
+      reflexTriggers.push(`Extreme MCV (${mcv} fL)`);
+    }
+    const rdwHighRef = rowMap.get("RDW")?.refHigh ?? 14.5;
+    if (rdw !== null && rdw > (isNewbornProfile ? rdwHighRef : 18)) reflexTriggers.push(`Elevated RDW (${rdw}%)`);
+    if ((!isNewbornProfile && nrbcPer100 !== null && nrbcPer100 >= 1) || (nrbcPer100 === null && nrbcAbs !== null && nrbcAbs > 0)) {
+      reflexTriggers.push(nrbcPer100 !== null ? `nRBCs present (${nrbcPer100}/100 WBC)` : `nRBCs present (${nrbcAbs} ×10⁹/L)`);
+    }
 
-    // Rule of Three (strictly positive Hb and Hct)
+    const fmtTol = rotTol % 0.01 === 0 ? rotTol.toFixed(2) : rotTol.toFixed(3);
     let ruleOfThree = { status: "empty", expectedHct: null, hctDiff: null, expectedHb: null, hbDiff: null, isNormoNormo: null, message: "" };
     if (hb !== null && hb > 0 && hct !== null && hct > 0) {
       const expectedHct = roundTo(hb * 0.003, 3);
       const hctDiff = roundTo(Math.abs(hct - expectedHct), 3);
       const expectedHb = rbc !== null && rbc > 0 ? roundTo(rbc * 30, 0) : null;
       const hbDiff = expectedHb !== null ? roundTo(Math.abs(hb - expectedHb), 0) : null;
-      const isNormoNormo = (mcv === null || (mcv >= 80 && mcv <= 100)) && (mchc === null || (mchc >= 320 && mchc <= 360));
+      const effMcvForRot = mcvMismatch ? calcMcv : mcv;
+      const effMchcForRot = mchcMismatch ? calcMchc : mchc;
+      const isNormoNormo = (effMcvForRot === null || (effMcvForRot >= 80 && effMcvForRot <= 100)) && (effMchcForRot === null || (effMchcForRot >= 320 && effMchcForRot <= 360));
       const hctOk = hctDiff <= rotTol + 1e-9;
-      const hbTol = Math.max(10, roundTo(rotTol * 333, 0));
+      const hbTol = rbc !== null && rotTol > 0 ? Math.max(roundTo(rotTol * 333, 0), Math.round(rbc * 3)) : roundTo(rotTol * 333, 0);
       const hbOk = hbDiff === null || hbDiff <= hbTol;
       if (!isNormoNormo) {
         ruleOfThree = {
@@ -445,7 +576,7 @@
           expectedHb,
           hbDiff,
           isNormoNormo: false,
-          message: `Abnormal MCV/MCHC (${mcv ?? "?"} fL / ${mchc ?? "?"} g/L): Rule of Three applies strictly to normocytic/normochromic RBCs.`,
+          message: `Abnormal MCV/MCHC (${effMcvForRot ?? "?"} fL / ${effMchcForRot ?? "?"} g/L): Rule of Three applies strictly to normocytic/normochromic RBCs.`,
         };
       } else if (hctOk && hbOk) {
         ruleOfThree = {
@@ -455,17 +586,16 @@
           expectedHb,
           hbDiff,
           isNormoNormo: true,
-          message: `Passes Rule of Three (expected Hct ${expectedHct.toFixed(3)} ± ${rotTol.toFixed(2)} L/L; measured ${hct.toFixed(3)} L/L).`,
+          message: `Passes Rule of Three (expected Hct ${expectedHct.toFixed(3)} ± ${fmtTol} L/L; measured ${hct.toFixed(3)} L/L).`,
         };
       } else {
         reflexTriggers.push("Rule of Three fail");
-        const msg = `Fails Rule of Three: Hb ${hb} × 0.003 = ${expectedHct.toFixed(3)} L/L (tol ±${rotTol.toFixed(2)}) vs Hct ${hct.toFixed(3)} L/L${hbDiff !== null && !hbOk ? `; RBC×30=${expectedHb} vs Hb ${hb}` : ""}. Make PBF, check plasma lipemia/hemolysis/icterus, or run manual microhematocrit.`;
+        const msg = `Fails Rule of Three: Hb ${hb} × 0.003 = ${expectedHct.toFixed(3)} L/L (tol ±${fmtTol}) vs Hct ${hct.toFixed(3)} L/L${hbDiff !== null && !hbOk ? `; RBC×30=${expectedHb} vs Hb ${hb}` : ""}. Make PBF, check plasma lipemia/hemolysis/icterus, or run manual microhematocrit.`;
         ruleOfThree = { status: "fail", expectedHct, hctDiff, expectedHb, hbDiff, isNormoNormo: true, message: msg };
         addIssue(issues, "WARNING", "Rule of Three", msg, "cbcHct");
       }
     }
 
-    // High MCHC troubleshooting
     let mchcAlert = null;
     if (mchc !== null) {
       if (mchc > 380) {
@@ -478,29 +608,30 @@
       } else if (mchc > 360) {
         mchcAlert = {
           level: "warn",
-          message: `MCHC ${mchc} g/L (361–380 g/L): check PBF for spherocytes or plasma interference (lipemia, icterus, hemolysis, high WBC). Never report "hyperchromic".`,
+          message: `MCHC ${mchc} g/L (>360–380 g/L): check PBF for spherocytes or plasma interference (lipemia, icterus, hemolysis, high WBC). Never report "hyperchromic".`,
         };
         reflexTriggers.push(`Elevated MCHC (${mchc} g/L)`);
         addIssue(issues, "WARNING", "Elevated MCHC", mchcAlert.message, "cbcMchc");
       }
     }
 
-    // Histogram pattern (BCIT Lecture 3 Graphs A/B/C/D)
     const mcvLowRef = rowMap.get("MCV")?.refLow ?? 80;
     const mcvHighRef = rowMap.get("MCV")?.refHigh ?? 100;
     let histogramPattern = { code: "empty", label: "Insufficient Data", desc: "" };
     if (mcv !== null && rdw !== null) {
-      if (cbc.dimorphicFlag || rdw > 25) {
+      if ((mchc !== null && mchc > 380) || (morph.agglutination && !morph.prewarmResolved)) {
+        histogramPattern = { code: "C_artefact", label: "Spurious Macrocytosis / Agglutination Artefact", desc: "RBC doublets/clumps skew curve right (pre-warm 37 °C and rerun CBC before classifying)." };
+      } else if (cbc.dimorphicFlag || rdw > 25) {
         histogramPattern = { code: "D", label: "Graph D — Dimorphic / Bimodal", desc: "Two RBC populations (e.g., post-transfusion, treated IDA, mixed deficiency)." };
-      } else if (mcv < mcvLowRef && rdw <= 14.5) {
+      } else if (mcv < mcvLowRef && rdw <= rdwHighRef) {
         histogramPattern = { code: "B", label: "Graph B — Microcytic, Homogeneous", desc: "Shifted left, narrow curve (classic thalassemia trait)." };
-      } else if (mcv < mcvLowRef && rdw > 14.5) {
+      } else if (mcv < mcvLowRef && rdw > rdwHighRef) {
         histogramPattern = { code: "B_wide", label: "Shifted Left, Wide", desc: "Microcytic with anisocytosis (classic iron deficiency anemia)." };
-      } else if (mcv > mcvHighRef && rdw > 14.5) {
+      } else if (mcv > mcvHighRef && rdw > rdwHighRef) {
         histogramPattern = { code: "C", label: "Graph C — Macrocytic, Anisocytosis", desc: "Shifted right, wide curve (megaloblastic/MDS/high retic)." };
       } else if (mcv > mcvHighRef) {
         histogramPattern = { code: "C_narrow", label: "Shifted Right, Homogeneous", desc: "Macrocytic, uniform size (liver disease, alcohol, newborn)." };
-      } else if (rdw > 14.5) {
+      } else if (rdw > rdwHighRef) {
         histogramPattern = { code: "A_wide", label: "Normocytic, Anisocytosis", desc: "Early/evolving deficiency or mixed marrow response." };
       } else {
         histogramPattern = { code: "A", label: "Graph A — Normal Gaussian Curve", desc: "Normocytic with normal size variation." };
@@ -702,7 +833,8 @@
     if (!hasNegativeDiff && diffTotal >= diffTarget && getCell("bands").pct > 10) {
       addIssue(issues, "INFO", "Left Shift", `Elevated band neutrophils (${getCell("bands").pct}%) — left shift.`, "diffBands");
     }
-    if (!hasNegativeDiff && diffTotal >= diffTarget && getCell("lymphs").abs !== null && getCell("lymphs").abs > 5.0) {
+    const isPedsOrNewborn = caseState?.patient?.populationProfile === "newborn" || caseState?.patient?.populationProfile === "pediatric";
+    if (!hasNegativeDiff && !isPedsOrNewborn && diffTotal >= diffTarget && getCell("lymphs").abs !== null && getCell("lymphs").abs > 5.0) {
       hrTriggers.push(`Absolute lymphocytosis (${getCell("lymphs").abs} ×10⁹/L)`);
       addIssue(issues, "WARNING", "Lymphocytosis", `Absolute lymphocytosis (${getCell("lymphs").abs} ×10⁹/L > 5.0). Evaluate for reactive vs CLL (smudge cells, flow cytometry).`, "diffLymphs");
     }
@@ -1109,11 +1241,11 @@
         const mean = roundTo((p1 + p2) / 2, 3);
         const diffRaw = Math.abs(p1 - p2);
         const diff = roundTo(diffRaw, 3);
-        const hemolyzed = man.pcvPlasmaAppearance === "pink";
+        const hemolyzed = man.pcvPlasmaAppearance === "pink" || Boolean(caseState?.specimen?.hemolyzed);
         const qcOk = !hemolyzed && diffRaw <= pcvQcLimit + 1e-9;
         pcv = { status: hemolyzed ? "invalid" : (qcOk ? "pass" : "fail"), mean, diff, qcOk };
         if (hemolyzed) {
-          addIssue(issues, "ERROR", "Microhematocrit Invalid", "Pink-tinged plasma indicates hemolysis — lysed RBCs falsely lower PCV. Reject manual microhematocrit result.", "manPcvPlasma");
+          addIssue(issues, "ERROR", "Microhematocrit Invalid", "Hemolyzed specimen / pink-tinged plasma — lysed RBCs falsely lower PCV. Reject manual microhematocrit result.", "manPcvPlasma");
         } else if (!qcOk) {
           addIssue(issues, "WARNING", "Microhematocrit QC", `Duplicate capillary tubes differ by ${diff.toFixed(3)} L/L (>${pcvQcLimit} L/L tolerance). Repeat spin.`, "manPcvTube1");
         }
@@ -1139,7 +1271,7 @@
     // 5. Citrate High-Hct Adjustment (CLSI H21: C = 0.00185 * (100 - Hct%) * V_blood)
     let citrateAdjust = { status: "empty", hct: null, requiredCitrateMl: null, standardCitrateMl: null, removeCitrateMl: null, totalVolMl: null };
     const manHctRaw = num(man.citrateHct);
-    const cHct = manHctRaw ?? num(cbc.hct);
+    const cHct = resolveEffectiveHct(cbc, man).value;
     const vBlood = num(man.citrateBloodVolMl);
     const ratio = num(man.citrateStandardRatio);
     if (manHctRaw !== null && (manHctRaw < 0 || manHctRaw >= 1)) {
@@ -1171,7 +1303,7 @@
     const hemo = caseState?.hemostasis || {};
     const issues = [];
     const criticals = [];
-    const isPregnant = ptState.populationProfile === "pregnancy_3rd" || Boolean(ptState.pregnant);
+    const isPregnant = resolvePregnancy(ptState).isPregnant;
     const { rowMap } = getProfileTableRows(library, ptState.populationProfile || "adult_combined", isPregnant);
 
     const critInrHigh = getSetting(settings, "critInrHigh");
@@ -1228,7 +1360,9 @@
       addIssue(issues, "WARNING", "Coag QC Warning", "1₂s QC warning — review Levey-Jennings chart backwards across both levels before reporting.", "hemoQcStatus");
     }
 
-    const antiXaRow = hemo.anticoagContext === "lmwh" ? rowMap.get("ANTIXA_LMWH") : rowMap.get("ANTIXA_UFH");
+    const antiXaRow = hemo.anticoagContext === "lmwh"
+      ? rowMap.get("ANTIXA_LMWH")
+      : (hemo.anticoagContext === "ufh" ? rowMap.get("ANTIXA_UFH") : undefined);
     const apttCritHigh = rowMap.get("APTT")?.critHigh ?? 100;
     const flags = {
       pt: flagValue(pt, rowMap.get("PT")),
@@ -1238,7 +1372,7 @@
       rt: flagValue(rt, rowMap.get("RT")),
       fib: flagValue(fib, rowMap.get("FIB")),
       dDimer: flagValue(dDimer, rowMap.get("DDIMER"), null, null, { refHighInclusive: false }),
-      antiXa: flagValue(antiXa, antiXaRow),
+      antiXa: antiXaRow ? flagValue(antiXa, antiXaRow) : "",
       adamts13: flagValue(adamts13, rowMap.get("ADAMTS13")),
     };
 
@@ -1247,12 +1381,12 @@
       criticals.push(msg);
       addIssue(issues, "ERROR", "Critical PT", msg, "hemoPt");
     }
-    if (inr !== null && inr >= critInrHigh) {
+    if (inr !== null && flags.inr === "CRIT-H") {
       const msg = `Critical high INR (${inr} ≥ ${critInrHigh}). High bleeding risk — immediate physician notification.`;
       criticals.push(msg);
       addIssue(issues, "ERROR", "Critical INR", msg, "hemoPt");
     }
-    if (aptt !== null && aptt >= apttCritHigh) {
+    if (aptt !== null && flags.aptt === "CRIT-H") {
       const msg = `Critical high aPTT (${aptt} s ≥ ${apttCritHigh} s). Immediate notification; rule out heparin overdose, severe factor deficiency, or inhibitor.`;
       criticals.push(msg);
       addIssue(issues, "ERROR", "Critical aPTT", msg, "hemoAptt");
@@ -1262,22 +1396,25 @@
       criticals.push(msg);
       addIssue(issues, "ERROR", "Critical TT", msg, "hemoTt");
     }
-    const fibCritLow = rowMap.get("FIB")?.critLow ?? 1.0;
-    const fibPregLow = rowMap.get("FIB")?.refLow ?? 3.5;
-    if (fib !== null && fib < fibCritLow) {
+    const fibRow = rowMap.get("FIB");
+    const fibCritLow = fibRow?.critLow ?? 1.0;
+    const fibPregLow = fibRow?.refLow ?? 3.5;
+    if (fib !== null && flags.fib === "CRIT-L") {
       const msg = `Critical low Fibrinogen (${fib} g/L < ${fibCritLow} g/L${isPregnant ? " pregnancy threshold" : ""}). Severe hypofibrinogenemia / bleeding risk.`;
       criticals.push(msg);
       addIssue(issues, "ERROR", "Critical Fibrinogen", msg, "hemoFib");
     } else if (isPregnant && fib !== null && fib < fibPregLow) {
-      addIssue(issues, "WARNING", "Obstetric Fibrinogen", `Fibrinogen ${fib} g/L is below the 3rd-trimester RI (${fibPregLow}–${rowMap.get("FIB")?.refHigh ?? 6.5} g/L). Normal non-pregnant levels can represent early obstetric DIC.`, "hemoFib");
+      addIssue(issues, "WARNING", "Obstetric Fibrinogen", `Fibrinogen ${fib} g/L is below the 3rd-trimester RI (${fibPregLow}–${fibRow?.refHigh ?? 6.5} g/L). Normal non-pregnant levels can represent early obstetric DIC.`, "hemoFib");
     }
     if (fib !== null && flags.fib === "CRIT-H") {
-      const msg = `Critical high Fibrinogen (${fib} g/L > ${rowMap.get("FIB").critHigh} g/L). Severe acute-phase / prothrombotic elevation.`;
+      const msg = `Critical high Fibrinogen (${fib} g/L > ${fibRow.critHigh} g/L). Severe acute-phase / prothrombotic elevation.`;
       criticals.push(msg);
       addIssue(issues, "ERROR", "Critical Fibrinogen", msg, "hemoFib");
     }
-    if (adamts13 !== null && adamts13 < 10) {
-      const msg = `Critical low ADAMTS-13 (${adamts13}% < 10%): confirms Thrombotic Thrombocytopenic Purpura (TTP).`;
+    const admRow = rowMap.get("ADAMTS13");
+    const admCritLow = admRow?.critLow ?? 10;
+    if (adamts13 !== null && (admRow ? flags.adamts13 === "CRIT-L" : adamts13 < 10)) {
+      const msg = `Critical low ADAMTS-13 (${adamts13}% < ${admCritLow}%): confirms Thrombotic Thrombocytopenic Purpura (TTP).`;
       criticals.push(msg);
       addIssue(issues, "ERROR", "ADAMTS-13", msg, "hemoAdamts13");
     }
@@ -1614,6 +1751,7 @@
         criticalCount: criticals.length,
         hrCount: hrTriggers.length,
         reflexCount: cbcEval.reflexTriggers.length,
+        specimenBlocked: !specimenEval.reportable,
       },
     };
   };

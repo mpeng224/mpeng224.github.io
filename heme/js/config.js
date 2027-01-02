@@ -202,10 +202,10 @@
   };
 
   const SPECIMEN_CONTEXTS = {
-    peripheral_blood: { label: "Peripheral Blood (Routine)", irreplaceable: false },
-    csf: { label: "CSF (Irreplaceable)", irreplaceable: true },
-    serous: { label: "Serous Fluid — Pleural / Peritoneal / Pericardial", irreplaceable: true },
-    synovial: { label: "Synovial Fluid (Joint Aspirate)", irreplaceable: true },
+    peripheral_blood: { label: "Peripheral Blood (Routine)", irreplaceable: false, validTubes: ["edta", "citrate", "heparin", "serum"] },
+    csf: { label: "CSF (Irreplaceable)", irreplaceable: true, validTubes: ["body_fluid"] },
+    serous: { label: "Serous Fluid — Pleural / Peritoneal / Pericardial", irreplaceable: true, validTubes: ["body_fluid", "edta", "heparin"] },
+    synovial: { label: "Synovial Fluid (Joint Aspirate)", irreplaceable: true, validTubes: ["body_fluid", "edta", "heparin"] },
   };
 
   const STORAGE_TEMPS = {
@@ -432,6 +432,15 @@
         return Utils.csvEscape(`'${s}`);
       }
       return Utils.csvEscape(s);
+    },
+    validateRefBounds(rl, rh, cl, ch) {
+      if (rl !== null && rh !== null && rl > rh) return `Ref Low (${rl}) cannot exceed Ref High (${rh}).`;
+      if (cl !== null && ch !== null && cl > ch) return `Crit Low (${cl}) cannot exceed Crit High (${ch}).`;
+      if (cl !== null && rl !== null && cl > rl) return `Crit Low (${cl}) cannot exceed Ref Low (${rl}).`;
+      if (ch !== null && rh !== null && ch < rh) return `Crit High (${ch}) cannot be below Ref High (${rh}).`;
+      if (cl !== null && rl === null && rh !== null && cl > rh) return `Crit Low (${cl}) cannot exceed Ref High (${rh}).`;
+      if (ch !== null && rh === null && rl !== null && ch < rl) return `Crit High (${ch}) cannot be below Ref Low (${rl}).`;
+      return null;
     },
     parseCsvRows(text) {
       const input = String(text ?? "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");

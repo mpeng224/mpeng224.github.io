@@ -133,6 +133,7 @@
 
   const formatRi = (row) => {
     if (!row) return "—";
+    if (row.code === "DDIMER" && row.refHigh !== null) return `<${row.refHigh}`;
     if (row.refLow !== null && row.refHigh !== null) return `${row.refLow}–${row.refHigh}`;
     if (row.refHigh !== null) return `≤${row.refHigh}`;
     if (row.refLow !== null) return `≥${row.refLow}`;
@@ -385,9 +386,11 @@
 
       const demoCard = card(
         html`Patient &amp; Specimen`,
-        sp.unlabeled || sp.clotted || ev.specimenEval.suitability === "reject"
-          ? badge("badge-err", ev.specimenEval.suitability === "hold" ? "HOLD — Do Not Discard" : "Reject / Error")
-          : (ev.specimenEval.suitability === "warn" ? badge("badge-warn", "Integrity Warning") : html`<span class="muted-note">Canadian SI units</span>`),
+        ev.specimenEval.suitability === "reject"
+          ? badge("badge-err", "Reject / Error")
+          : (ev.specimenEval.suitability === "hold"
+            ? badge("badge-err", "HOLD — Do Not Discard")
+            : (ev.specimenEval.suitability === "warn" ? badge("badge-warn", "Integrity Warning") : html`<span class="muted-note">Canadian SI units</span>`)),
         html`<div class="card-body">
           <div class="form-grid-4">
             ${field("Patient Name", html`<input id="ptName" type="text" value="${pt.name}" data-bind="pt:name" placeholder="Last, First" />`, { forId: "ptName" })}
@@ -437,7 +440,7 @@
         { key: "mcv", id: "cbcMcv", ri: "MCV", label: "MCV", unit: "fL", step: "0.1", val: cbc.mcv, flag: ce.flags.mcv, note: ce.calculated.mcv !== null && cbc.mcv === "" ? `Calc: ${ce.calculated.mcv}` : "" },
         { key: "mch", id: "cbcMch", ri: "MCH", label: "MCH", unit: "pg", step: "0.1", val: cbc.mch, flag: ce.flags.mch, note: ce.calculated.mch !== null && cbc.mch === "" ? `Calc: ${ce.calculated.mch}` : "" },
         { key: "mchc", id: "cbcMchc", ri: "MCHC", label: "MCHC", unit: "g/L", step: "1", val: cbc.mchc, flag: ce.flags.mchc, note: ce.calculated.mchc !== null && cbc.mchc === "" ? `Calc: ${ce.calculated.mchc}` : "" },
-        { key: "rdw", id: "cbcRdw", ri: "RDW", label: "RDW-CV", unit: "%", step: "0.1", val: cbc.rdw, flag: ce.flags.rdw, note: ce.values.rdw !== null && ce.values.rdw > 25 ? "Dimorphic (>25%)" : (ce.values.rdw !== null && ce.values.rdw > 14.5 ? "Anisocytosis" : "") },
+        { key: "rdw", id: "cbcRdw", ri: "RDW", label: "RDW-CV", unit: "%", step: "0.1", val: cbc.rdw, flag: ce.flags.rdw, note: ce.values.rdw !== null && ce.values.rdw > 25 ? "Dimorphic (>25%)" : (ce.values.rdw !== null && ce.values.rdw > (ce.rowMap.get("RDW")?.refHigh ?? 14.5) ? "Anisocytosis" : "") },
         { key: "plt", id: "cbcPlt", ri: "PLT", label: "Platelets (PLT)", unit: "×10⁹/L", step: "1", val: cbc.plt, flag: ce.flags.plt, note: pltNoteParts.join(" · ") },
         { key: "mpv", id: "cbcMpv", ri: "MPV", label: "MPV", unit: "fL", step: "0.1", val: cbc.mpv, flag: ce.flags.mpv, note: "" },
         { key: "reticPct", id: "cbcReticPct", ri: "RET_PCT", label: "Reticulocytes (%)", unit: "%", step: "0.1", val: cbc.reticPct, flag: ce.flags.reticPct, note: ce.values.reticAbs !== null ? `Abs: ${ce.values.reticAbs} ×10⁹/L` : "" },
@@ -1077,7 +1080,7 @@
                                 <td>${r.name}</td>
                                 <td class="muted-note">${r.unit}</td>
                                 <td class="col-num muted-note">${formatRi(r)}</td>
-                                <td class="col-num muted-note">${r.critLow !== null ? `<${r.critLow}` : ""}${r.critLow !== null && r.critHigh !== null ? " / " : ""}${r.critHigh !== null ? `>${r.critHigh}` : ""}${r.critLow === null && r.critHigh === null ? "—" : ""}</td>
+                                <td class="col-num muted-note">${r.critLow !== null ? `<${r.critLow}` : ""}${r.critLow !== null && r.critHigh !== null ? " / " : ""}${r.critHigh !== null ? `${r.code === "INR" || r.code === "APTT" ? "≥" : ">"}${r.critHigh}` : ""}${r.critLow === null && r.critHigh === null ? "—" : ""}</td>
                                 <td class="muted-note">${r.notes}</td>
                                 <td>${POLICY_ONLY_CODES.has(r.code)
                                   ? html`<span class="muted-note" title="Configured in Clinical Policy & Thresholds above">Policy</span>`

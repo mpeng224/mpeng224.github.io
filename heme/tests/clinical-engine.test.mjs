@@ -337,5 +337,61 @@ test("flagValue returns empty string when reference row and critical overrides a
   assert.equal(ev.flags.reticPct, "");
 });
 
+test("Round 1 regressions: getSetting coercion, tube/context/Hct parity, frozen coag, Hb unit check, nRBC conflicts, delta rises, newborn RIs", () => {
+  // getSetting rejects null/""/false/true coercion
+  const evBadSet = CE.evaluateCbc(makeCase({ cbc: { hb: "30", plt: "5", wbc: "10", nrbcPer100: "0" } }), LIBRARY, { ...DEFAULTS, critHbLow: null, critPltLow: "", nrbcCorrectionThreshold: false });
+  assert.equal(evBadSet.flags.hb, "CRIT-L");
+  assert.equal(evBadSet.flags.plt, "CRIT-L");
+  assert.equal(evBadSet.nrbcCorrected, false);
+
+  // Tube x context, negative transit suit bump, frozen coag plasma allowed, body_fluid x PB rejected
+  const bfPb = CE.evaluateSpecimen(makeCase({ specimen: { tubeType: "body_fluid", specimenContext: "peripheral_blood" }, cbc: { hb: "130" } }));
+  assert.equal(bfPb.suitability, "reject");
+  assert.equal(bfPb.reportable, false);
+  const negTr = CE.evaluateSpecimen(makeCase({ specimen: { transitHours: "-2" }, cbc: { wbc: "7" } }));
+  assert.equal(negTr.suitability, "reject");
+  const frzCoag = CE.evaluateSpecimen(makeCase({ specimen: { tubeType: "citrate", storageTemp: "frozen", transitHours: "48" }, hemostasis: { pt: "12", aptt: "30" } }));
+  assert.equal(frzCoag.suitability, "acceptable");
+  const rt72Mix = CE.evaluateSpecimen(makeCase({ specimen: { tubeType: "citrate", storageTemp: "RT", transitHours: "72" }, hemostasis: { mixImmediate: "45" } }));
+  assert.equal(rt72Mix.suitability, "reject");
+
+  // Unfilled citrate tube does not mask critical PLT=25 via citrateRecollectPlt
+  const unfilledCit = CE.evaluateCase(makeCase({ specimen: { tubeType: "citrate", fillRatioOk: false, citrateRecollectPlt: "180" }, cbc: { plt: "25", priorPlt24h: "200" } }), LIBRARY, DEFAULTS);
+  assert.equal(unfilledCit.cbcEval.values.activePlt, 25);
+  assert.equal(unfilledCit.cbcEval.flags.plt, "CRIT-L");
+
+  // Consistent Hct resolution between specimen & manual, invalid Hb g/dL unit check, and nRBC contradictions
+  const hctRes = CE.evaluateCase(makeCase({ specimen: { tubeType: "citrate" }, cbc: { hct: "65" }, manual: { citrateHct: "0.65" }, hemostasis: { pt: "12" } }), LIBRARY, DEFAULTS);
+  assert.equal(hctRes.specimenEval.critHctAdjustNeeded, true);
+  assert.equal(hctRes.manualEval.citrateAdjust.status, "adjust");
+  const hbGdl = CE.evaluateCbc(makeCase({ cbc: { hb: "13.6", rbc: "4.5", hct: "0.41" } }), LIBRARY, DEFAULTS);
+  assert.ok(hbGdl.issues.some((i) => i.location === "Unit Check (Hb)"));
+  const nrbcShadow = CE.evaluateCbc(makeCase({ cbc: { wbc: "10", nrbcPer100: "10", nrbcAbs: "15" } }), LIBRARY, DEFAULTS);
+  assert.ok(nrbcShadow.issues.some((i) => i.location === "nRBC Count"));
+  const nrbcZeroOverride = CE.evaluateCbc(makeCase({ cbc: { wbc: "10", nrbcPer100: "50" }, morphology: { nrbcDiffCount: "0" } }), LIBRARY, DEFAULTS);
+  assert.ok(nrbcZeroOverride.issues.some((i) => i.location === "nRBC Consistency"));
+
+  // Upward 24 h delta check warnings, valid normo/normo Rule of Three (MCV=81.8, MCH=27.3), newborn RET_ABS & CLL guard
+  const rise = CE.evaluateCbc(makeCase({ cbc: { priorPlt24h: "50", plt: "200", priorHb24h: "70", hb: "140" } }), LIBRARY, DEFAULTS);
+  assert.ok(rise.issues.some((i) => i.location === "Delta Check (PLT)"));
+  assert.ok(rise.issues.some((i) => i.location === "Delta Check (Hb)"));
+  assert.equal(CE.evaluateCbc(makeCase({ cbc: { hb: "120", hct: "0.360", rbc: "4.4" } }), LIBRARY, DEFAULTS).ruleOfThree.status, "pass");
+  const nbNorm = CE.evaluateCase(makeCase({ patient: { populationProfile: "newborn" }, cbc: { wbc: "20", rbc: "5.0", hb: "190", hct: "0.57", mcv: "114", rdw: "16.0", reticPct: "5.0" }, morphology: { diffCounts: { segs: "60", lymphs: "30", monos: "10" } } }), LIBRARY, DEFAULTS);
+  assert.equal(nbNorm.cbcEval.flags.reticAbs, "");
+  assert.equal(nbNorm.cbcEval.histogramPattern.code, "A");
+  assert.equal(nbNorm.hrTriggers.length, 0);
+
+  // Anti-Xa flags only on ufh/lmwh; cross-bound ref validation rejects critLow > refLow
+  assert.equal(CE.evaluateCase(makeCase({ hemostasis: { anticoagContext: "doac_xa", antiXa: "0.85" } }), LIBRARY, DEFAULTS).hemostasisEval.flags.antiXa, "");
+  assert.ok(Heme.Utils.validateRefBounds(120, 180, 140, 240));
+  assert.ok(Heme.Utils.validateRefBounds(120, 180, 60, 160));
+  assert.equal(CE.flagValue(50, { refLow: 120, refHigh: 180, critLow: 60, critHigh: 240 }, Number.NaN, null), "CRIT-L");
+
+  // Incompatible pregnant profile warns and suppresses FIB_PREG override
+  const nbPreg = CE.evaluateCase(makeCase({ patient: { populationProfile: "newborn", pregnant: true }, hemostasis: { fibrinogen: "2.5" } }), LIBRARY, DEFAULTS);
+  assert.ok(nbPreg.cbcEval.issues.some((i) => i.location === "Profile / Pregnancy"));
+  assert.equal(nbPreg.hemostasisEval.flags.fib, "OK");
+});
+
 
 

@@ -129,6 +129,8 @@
     setSpecimenField(key, val) {
       if (!hasOwn(Store.caseState.specimen, key)) return;
       Store.caseState.specimen[key] = val;
+      if (key === "unlabeled" && !val) Store.caseState.specimen.mislabelResolvedInPerson = false;
+      if (key === "citrateRecollectPlt" && String(val ?? "").trim() === "") Store.caseState.specimen.citrateSmearChecked = false;
       Actions.invalidateCache();
     },
     setCbcField(key, val) {
@@ -356,12 +358,8 @@
       const cl = parseLim(er.draft.critLow, "Crit Low");
       const ch = parseLim(er.draft.critHigh, "Crit High");
       for (const p of [rl, rh, cl, ch]) if (!p.ok) return { ok: false, error: p.error };
-      if (rl.val !== null && rh.val !== null && rl.val > rh.val) {
-        return { ok: false, error: `Ref Low (${rl.val}) cannot exceed Ref High (${rh.val}).` };
-      }
-      if (cl.val !== null && ch.val !== null && cl.val > ch.val) {
-        return { ok: false, error: `Crit Low (${cl.val}) cannot exceed Crit High (${ch.val}).` };
-      }
+      const boundErr = Utils.validateRefBounds(rl.val, rh.val, cl.val, ch.val);
+      if (boundErr) return { ok: false, error: boundErr };
       row.refLow = rl.val;
       row.refHigh = rh.val;
       row.critLow = cl.val;
