@@ -13,6 +13,33 @@
 <body>
   <header class="app-header">
     <div class="brand">
+      <div class="workbench-menu" id="workbenchMenu">
+        <button type="button" class="workbench-menu-btn" id="workbenchMenuBtn" aria-label="Switch workbench" aria-haspopup="true" aria-expanded="false" aria-controls="workbenchMenuPanel">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="3" y1="5" x2="17" y2="5"></line>
+            <line x1="3" y1="10" x2="17" y2="10"></line>
+            <line x1="3" y1="15" x2="17" y2="15"></line>
+          </svg>
+        </button>
+        <nav class="workbench-menu-panel" id="workbenchMenuPanel" aria-label="Workbenches" hidden>
+          <div class="workbench-menu-heading">Workbenches</div>
+          <a class="workbench-menu-item" href="../micro/">
+            <span class="workbench-menu-badge is-micro" aria-hidden="true">Micro</span>
+            <span class="workbench-menu-text">
+              <span class="workbench-menu-name">Microbiology Workbench</span>
+              <span class="workbench-menu-sub">Culture, ID, AST &amp; MDRO</span>
+            </span>
+          </a>
+          <a class="workbench-menu-item is-current" href="../tm/" aria-current="page">
+            <span class="workbench-menu-badge" aria-hidden="true">TM</span>
+            <span class="workbench-menu-text">
+              <span class="workbench-menu-name">Transfusion Medicine Workbench</span>
+              <span class="workbench-menu-sub">Type &amp; Screen, Panel, XM &amp; DAT</span>
+            </span>
+            <span class="workbench-menu-current">Current</span>
+          </a>
+        </nav>
+      </div>
       <div class="brand-icon">TM</div>
       <div>
         <div class="brand-title" data-app-title>Transfusion Medicine Workbench</div>
