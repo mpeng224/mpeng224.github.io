@@ -1039,7 +1039,7 @@
 
   const Config = {
     APP_TITLE: "Microbiology Workbench",
-    APP_VERSION: "2026.0.0",
+    APP_VERSION: "0.1.0",
     STORAGE_KEYS: {
       LIBRARY: "micro_workbench_library",
       LIBRARY_SEEDED: "micro_workbench_library_seeded",
