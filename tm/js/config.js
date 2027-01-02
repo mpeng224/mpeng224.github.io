@@ -55,7 +55,7 @@
 
   const Config = {
     APP_TITLE: "Transfusion Medicine Workbench",
-    APP_VERSION: "2026.0.0",
+    APP_VERSION: "0.1.0",
     STORAGE_KEYS: { LIBRARY: "ab_workbench_library", LIBRARY_SEEDED: "ab_workbench_library_seeded", LIBRARY_VERSION: "ab_workbench_library_version", SETTINGS: "ab_workbench_settings" },
     EXTERNAL_LIBRARY_DIR: "antigram_library",
     EXTERNAL_LIBRARY_MANIFEST: "antigram_library/manifest.json",

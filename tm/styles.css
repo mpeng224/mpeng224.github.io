@@ -118,7 +118,7 @@ body.drawer-open { overflow: hidden; }
   font-weight: 800; font-size: 12px; letter-spacing: -0.3px; line-height: 1;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
 }
-.workbench-drawer-badge.is-micro { font-size: 9.5px; letter-spacing: -0.35px; }
+.workbench-drawer-badge.is-micro, .workbench-drawer-badge.is-heme { font-size: 9.5px; letter-spacing: -0.35px; }
 .workbench-drawer-text { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 0.1rem; }
 .workbench-drawer-name { font-size: 13px; font-weight: 700; line-height: 1.25; color: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .workbench-drawer-sub { font-size: 11px; color: #94a3b8; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
