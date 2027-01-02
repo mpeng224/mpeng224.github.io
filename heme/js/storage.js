@@ -80,6 +80,9 @@
       const rosnerCorrectMax = normalizeNumSetting(raw.rosnerCorrectMax, def.rosnerCorrectMax, 1, 50);
       let rosnerInhibitorMin = normalizeNumSetting(raw.rosnerInhibitorMin, def.rosnerInhibitorMin, 2, 80);
       if (rosnerInhibitorMin < rosnerCorrectMax) rosnerInhibitorMin = Math.max(rosnerCorrectMax, def.rosnerInhibitorMin);
+      const ptMnpt = normalizeNumSetting(raw.ptMnpt, def.ptMnpt, 5, 30);
+      const ptUlnRaw = normalizeNumSetting(raw.ptUln, def.ptUln, 5, 30);
+      const ptUln = ptUlnRaw < ptMnpt ? Math.max(ptMnpt, def.ptUln) : ptUlnRaw;
       return {
         ruleOfThreeTol: normalizeNumSetting(raw.ruleOfThreeTol, def.ruleOfThreeTol, 0, 0.2),
         nrbcCorrectionThreshold: normalizeNumSetting(raw.nrbcCorrectionThreshold, def.nrbcCorrectionThreshold, 1, 100),
@@ -92,9 +95,9 @@
         hemoQcPct: normalizeNumSetting(raw.hemoQcPct, def.hemoQcPct, 1, 50),
         rosnerCorrectMax,
         rosnerInhibitorMin,
-        ptMnpt: normalizeNumSetting(raw.ptMnpt, def.ptMnpt, 5, 30),
+        ptMnpt,
         ptIsi: normalizeNumSetting(raw.ptIsi, def.ptIsi, 0.5, 3.0),
-        ptUln: normalizeNumSetting(raw.ptUln, def.ptUln, 5, 30),
+        ptUln,
         apttUln: normalizeNumSetting(raw.apttUln, def.apttUln, 15, 60),
         poikGradingStandard: raw.poikGradingStandard === "icsh" ? "icsh" : "bcit",
       };
@@ -336,6 +339,7 @@
     },
     buildWorksheetCsv(caseState, evaluation) {
       const pt = caseState?.patient || {};
+      const se = evaluation?.specimenEval || {};
       const ce = evaluation?.cbcEval || {};
       const me = evaluation?.morphEval || {};
       const man = evaluation?.manualEval || {};
@@ -345,7 +349,7 @@
         ["Patient", "Name", pt.name || "", pt.mrn || ""],
         ["Patient", "Accession", pt.accession || "", pt.ward || ""],
         ["Patient", "Population Profile", ce.profile?.label || "", ""],
-        ["Specimen", "Suitability", evaluation?.specimenEval?.suitability || "", caseState?.specimen?.tubeType || ""],
+        ["Specimen", "Suitability", se.suitability || "", caseState?.specimen?.tubeType || ""],
         ["CBC", "WBC (×10⁹/L)", ce.values?.wbc ?? "", ce.flags?.wbc || ""],
         ["CBC", "Corrected WBC (×10⁹/L)", ce.nrbcCorrected ? ce.correctedWbc : "", ce.nrbcCorrected ? "nRBC corrected" : ""],
         ["CBC", "RBC (×10¹²/L)", ce.values?.rbc ?? "", ce.flags?.rbc || ""],
@@ -355,9 +359,27 @@
         ["CBC", "MCH (pg)", ce.values?.mch ?? "", ce.flags?.mch || ""],
         ["CBC", "MCHC (g/L)", ce.values?.mchc ?? "", ce.flags?.mchc || ""],
         ["CBC", "RDW (%)", ce.values?.rdw ?? "", ce.flags?.rdw || ""],
-        ["CBC", "PLT (×10⁹/L)", ce.values?.activePlt ?? "", ce.values?.usingCitratePlt ? "Citrate ×1.1" : (ce.flags?.plt || "")],
+        ["CBC", "PLT (×10⁹/L)", ce.values?.activePlt ?? "", ce.values?.usingCitratePlt ? [ce.flags?.plt, "Citrate ×1.1"].filter(Boolean).join(" ") : (ce.flags?.plt || "")],
         ["CBC", "Rule of Three", ce.ruleOfThree?.status || "", ce.ruleOfThree?.message || ""],
       ];
+      if (se.reportable === false) {
+        rows.splice(5, 0, ["Specimen", "STATUS", "RESULTS HELD", `Specimen ${se.suitability} — resolve pre-analytical errors before reporting`]);
+      }
+      if (ce.isPregnant) rows.push(["Patient", "Pregnant", "Yes", "Pregnancy intervals applied"]);
+      if (pt.historyBleeding) rows.push(["Patient", "Bleeding History", "Yes", ""]);
+      if (pt.historyThrombosis) rows.push(["Patient", "Thrombosis History", "Yes", ""]);
+      if (me.filmUnacceptable) {
+        rows.push(["Morphology", "Film / Stain Quality", `${me.slideInfo?.label || "Check"} | ${me.stainInfo?.label || "Check"}`, ""]);
+      }
+      if (me.impressions?.length > 0) {
+        rows.push(["Morphology", "Morphology Synthesis", me.impressions.map((i) => i.title).join("; "), ""]);
+      }
+      if (man.hemocytometer?.status !== "empty" && caseState?.manual?.hemoFluidType !== "peripheral_blood" && caseState?.manual?.bfAppearance && caseState.manual.bfAppearance !== "clear") {
+        rows.push(["Manual", "Fluid Appearance", Config.BF_APPEARANCES[caseState.manual.bfAppearance] || caseState.manual.bfAppearance, ""]);
+      }
+      if (evaluation?.criticals?.length > 0) rows.push(["Alert", "CRITICALS", evaluation.criticals.join(" | "), ""]);
+      if (evaluation?.hrTriggers?.length > 0) rows.push(["Alert", "HR Triggers", evaluation.hrTriggers.join("; "), ""]);
+      if (ce.reflexTriggers?.length > 0) rows.push(["Alert", "Reflex Triggers", ce.reflexTriggers.join("; "), ""]);
       if (me.hasAnyDiff) {
         if (me.diffInvalid) {
           rows.push(["WBC Diff", "Differential", "HELD", "Invalid count entry — correct errors before reporting"]);
@@ -386,6 +408,9 @@
       if (he.qcBlocked) {
         rows.push(["Coag", "Coagulation QC", "RESULTS HELD", "2-level q8h QC FAILED — do not report"]);
       } else {
+        if (caseState?.hemostasis?.anticoagContext && caseState.hemostasis.anticoagContext !== "none") {
+          rows.push(["Coag", "Anticoagulant Context", Config.ANTICOAGULANT_CONTEXTS[caseState.hemostasis.anticoagContext] || caseState.hemostasis.anticoagContext, ""]);
+        }
         if (he.values?.pt !== null) rows.push(["Coag", "PT (s)", he.values.pt, he.flags?.pt || ""]);
         if (he.values?.inr !== null) rows.push(["Coag", "INR", he.values.inr, he.flags?.inr || ""]);
         if (he.values?.aptt !== null) rows.push(["Coag", "aPTT (s)", he.values.aptt, he.flags?.aptt || ""]);
@@ -395,12 +420,20 @@
         if (he.values?.dDimer !== null) rows.push(["Coag", "D-dimer (mg/L FEU)", he.values.dDimer, he.flags?.dDimer || ""]);
         if (he.values?.antiXa !== null) rows.push(["Coag", "Anti-Xa (IU/mL)", he.values.antiXa, he.flags?.antiXa || ""]);
         if (he.values?.adamts13 !== null) rows.push(["Coag", "ADAMTS-13 (%)", he.values.adamts13, he.flags?.adamts13 || ""]);
-        if (he.mixing?.status !== "empty") rows.push(["Coag", "1:1 Mixing Study (Rosner ICA)", `${he.mixing.rosnerImm}%`, he.mixing.interpretation || ""]);
+        if (he.mixing?.status !== "empty") {
+          const mixAssay = he.mixing.target === "pt" ? "PT" : "aPTT";
+          const mixVal = he.mixing.rosnerImm !== null ? `${he.mixing.rosnerImm}%` : "N/A";
+          const mixParts = [he.mixing.interpretation || ""];
+          if (he.mixing.changPct !== null) mixParts.push(`Chang ${he.mixing.changPct}%`);
+          if (he.mixing.rosnerInc !== null) mixParts.push(`2 h ICA ${he.mixing.rosnerInc}%`);
+          rows.push(["Coag", `1:1 ${mixAssay} Mixing Study (Rosner ICA)`, mixVal, mixParts.filter(Boolean).join(" | ")]);
+        }
         if (he.dic?.status !== "empty") {
-          const dicLabel = he.dic.overt ? "Overt DIC" : (he.dic.status === "ungated" ? "Ungated" : (he.dic.complete ? "Non-Overt" : "Incomplete"));
-          rows.push(["Coag", "ISTH DIC Score", `${he.dic.score}/8`, dicLabel]);
+          rows.push(["Coag", "ISTH DIC Score", `${he.dic.score}/8`, he.dic.label]);
         }
         if (he.hit?.status !== "empty") rows.push(["Coag", "4Ts HIT Score", `${he.hit.score}/8`, he.hit.risk || ""]);
+        if (he.tma) rows.push(["Coag", "TMA / MAHA", he.tma.title, he.tma.detail]);
+        if (he.pattern?.title) rows.push(["Coag", "Coag Pattern", he.pattern.title, he.pattern.detail || ""]);
       }
       (evaluation?.allIssues || []).forEach((iss) => {
         rows.push(["Validation", `${iss.severity} — ${iss.location}`, iss.message, ""]);
@@ -429,6 +462,13 @@
         `Hematology & Hemostasis Summary — ${pt.name || "Unnamed Patient"}${pt.mrn ? ` (MRN: ${pt.mrn})` : ""}${pt.accession ? ` | ACC: ${pt.accession}` : ""}`,
         metaBits.join(" | "),
       ];
+      if (se.reportable === false) {
+        lines.push(`SPECIMEN HELD (${se.suitability.toUpperCase()}): ${(se.issues || []).filter((i) => i.severity === "ERROR").map((i) => i.message).join(" | ") || "Resolve pre-analytical errors before reporting."}`);
+      }
+      if (ce.isPregnant) lines.push("Context: Pregnant (pregnancy reference intervals applied)");
+      if (pt.historyBleeding || pt.historyThrombosis) {
+        lines.push(`History: ${[pt.historyBleeding ? "Bleeding" : "", pt.historyThrombosis ? "Thrombosis/VTE/APS" : ""].filter(Boolean).join(", ")}`);
+      }
       const cbcParts = [];
       if (ce.values?.wbc !== null) cbcParts.push(`WBC ${ce.values.wbc}${ce.nrbcCorrected ? ` (corr ${ce.correctedWbc})` : ""}`);
       if (ce.values?.hb !== null) cbcParts.push(`Hb ${ce.values.hb} g/L`);
@@ -446,7 +486,7 @@
           lines.push("Diff: HELD — invalid count entry");
         } else {
           const diffSummary = me.diffRows.filter((r) => r.count > 0).map((r) => `${r.short} ${r.pct}%`).join(", ");
-          lines.push(`Diff (${me.diffTotal}/${me.diffTarget}): ${diffSummary}${me.anc !== null ? ` | ANC ${me.anc} ×10⁹/L` : ""}`);
+          lines.push(`Diff (${me.diffTotal}/${me.diffTarget}): ${diffSummary || "0 cells counted"}${me.anc !== null ? ` | ANC ${me.anc} ×10⁹/L` : ""}`);
         }
       }
       if (me.impressions?.length > 0) lines.push(`Morphology Synthesis: ${me.impressions.map((i) => i.title).join("; ")}`);
@@ -477,15 +517,24 @@
         if (he.values?.dDimer !== null) coagParts.push(`D-dimer ${he.values.dDimer} mg/L FEU`);
         if (he.values?.antiXa !== null) coagParts.push(`Anti-Xa ${he.values.antiXa} IU/mL`);
         if (he.values?.adamts13 !== null) coagParts.push(`ADAMTS-13 ${he.values.adamts13}%`);
+        if (caseState?.hemostasis?.anticoagContext && caseState.hemostasis.anticoagContext !== "none") {
+          lines.push(`Anticoagulant: ${Config.ANTICOAGULANT_CONTEXTS[caseState.hemostasis.anticoagContext] || caseState.hemostasis.anticoagContext}`);
+        }
         if (coagParts.length > 0) lines.push(`Coag: ${coagParts.join(" | ")}`);
-        if (he.mixing?.status !== "empty") lines.push(`1:1 Mix: ICA ${he.mixing.rosnerImm}% — ${he.mixing.interpretation}`);
+        if (he.pattern?.title) lines.push(`Coag Pattern: ${he.pattern.title}`);
+        if (he.mixing?.status !== "empty") {
+          const mixAssay = he.mixing.target === "pt" ? "PT" : "aPTT";
+          const mixIca = he.mixing.rosnerImm !== null ? `ICA ${he.mixing.rosnerImm}%` : "ICA N/A";
+          const mixExtras = [he.mixing.changPct !== null ? `Chang ${he.mixing.changPct}%` : "", he.mixing.rosnerInc !== null ? `2 h ICA ${he.mixing.rosnerInc}%` : ""].filter(Boolean).join(" | ");
+          lines.push(`1:1 ${mixAssay} Mix: ${mixIca}${mixExtras ? ` | ${mixExtras}` : ""} — ${he.mixing.interpretation}`);
+        }
         if (he.dic?.status !== "empty") {
-          const dicLabel = he.dic.overt ? "Overt DIC" : (he.dic.status === "ungated" ? "Ungated" : "Non-Overt");
-          lines.push(`ISTH DIC: ${he.dic.score}/8${he.dic.complete ? "" : " (partial)"} (${dicLabel})`);
+          lines.push(`ISTH DIC: ${he.dic.score}/8 (${he.dic.label})`);
         }
         if (he.hit?.status !== "empty") lines.push(`4Ts HIT: ${he.hit.score}/8 (${he.hit.risk})`);
         if (he.tma) lines.push(`TMA: ${he.tma.title}`);
       }
+      if (ce.reflexTriggers?.length > 0) lines.push(`REFLEX TRIGGERS: ${ce.reflexTriggers.join("; ")}`);
       if (evaluation?.criticals?.length > 0) lines.push(`CRITICALS (${evaluation.criticals.length}): ${evaluation.criticals.join(" | ")}`);
       if (evaluation?.hrTriggers?.length > 0) lines.push(`HR TRIGGERS: ${evaluation.hrTriggers.join("; ")}`);
       return lines.join("\n");

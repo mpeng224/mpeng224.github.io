@@ -214,6 +214,10 @@
     },
     setHemostasisField(key, val) {
       if (!hasOwn(Store.caseState.hemostasis, key)) return;
+      if (key === "qcStatus" && !hasOwn(Config.COAG_QC_STATUSES, val)) return;
+      if (key === "anticoagContext" && !hasOwn(Config.ANTICOAGULANT_CONTEXTS, val)) return;
+      if (key === "mixTarget" && val !== "aptt" && val !== "pt") return;
+      if (["hitThrombocytopenia", "hitTiming", "hitThrombosis", "hitOtherCauses"].includes(key) && !["", "0", "1", "2"].includes(val)) return;
       Store.caseState.hemostasis[key] = val;
       Actions.invalidateCache();
     },

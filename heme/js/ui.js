@@ -291,7 +291,7 @@
         ? "morphology"
         : iss.target.startsWith("man") || iss.target.startsWith("bfDiff")
           ? "manual"
-          : iss.target.startsWith("hemo")
+          : iss.target.startsWith("hemo") || iss.target === "ptHistBleed" || iss.target === "ptHistThromb"
             ? "hemostasis"
             : "cbc";
       if (Store.ui.activeTab !== targetTab) UI.switchTab(targetTab);
@@ -878,15 +878,15 @@
 
           <div class="form-grid-5">
             ${field("Anticoagulant Context", html`<select id="hemoAnticoag" data-bind="hemo:anticoagContext">${selectOpts(Object.entries(Config.ANTICOAGULANT_CONTEXTS), hemo.anticoagContext)}</select>`, { forId: "hemoAnticoag" })}
-            ${field("PT (s)", html`<input id="hemoPt" type="number" step="0.1" value="${hemo.pt}" data-bind="hemo:pt" placeholder="10.5–13.5" />`, { forId: "hemoPt" })}
-            ${field("INR (auto if blank)", html`<input id="hemoInr" type="number" step="0.01" value="${hemo.inr}" data-bind="hemo:inr" placeholder="${he.values.calcInr !== null ? `Calc ${he.values.calcInr}` : "0.8–1.2"}" />`, { forId: "hemoInr" })}
-            ${field("aPTT (s)", html`<input id="hemoAptt" type="number" step="0.1" value="${hemo.aptt}" data-bind="hemo:aptt" placeholder="25.0–35.0" />`, { forId: "hemoAptt" })}
-            ${field("Thrombin Time (s)", html`<input id="hemoTt" type="number" step="0.1" value="${hemo.tt}" data-bind="hemo:tt" placeholder="14.0–20.0" />`, { forId: "hemoTt" })}
-            ${field("Reptilase Time (s)", html`<input id="hemoRt" type="number" step="0.1" value="${hemo.reptilase}" data-bind="hemo:reptilase" placeholder="14.0–21.0" />`, { forId: "hemoRt" })}
-            ${field("Fibrinogen (g/L)", html`<input id="hemoFib" type="number" step="0.1" value="${hemo.fibrinogen}" data-bind="hemo:fibrinogen" placeholder="${ev.cbcEval.isPregnant ? "3.5–6.5 (preg.)" : "2.0–4.0"}" />`, { forId: "hemoFib" })}
-            ${field("D-dimer (mg/L FEU)", html`<input id="hemoDdimer" type="number" step="0.01" value="${hemo.dDimer}" data-bind="hemo:dDimer" placeholder="<0.50" />`, { forId: "hemoDdimer" })}
-            ${field("Anti-Xa (IU/mL)", html`<input id="hemoAntiXa" type="number" step="0.01" value="${hemo.antiXa}" data-bind="hemo:antiXa" placeholder="Optional" />`, { forId: "hemoAntiXa" })}
-            ${field("ADAMTS-13 (%)", html`<input id="hemoAdamts13" type="number" step="1" value="${hemo.adamts13}" data-bind="hemo:adamts13" placeholder="<10% = TTP" />`, { forId: "hemoAdamts13" })}
+            ${field("PT (s)", html`<input id="hemoPt" type="number" min="0" step="0.1" value="${hemo.pt}" data-bind="hemo:pt" placeholder="10.5–13.5" />`, { forId: "hemoPt" })}
+            ${field("INR (auto if blank)", html`<input id="hemoInr" type="number" min="0" step="0.01" value="${hemo.inr}" data-bind="hemo:inr" placeholder="${he.values.calcInr !== null ? `Calc ${he.values.calcInr}` : "0.8–1.2"}" />`, { forId: "hemoInr" })}
+            ${field("aPTT (s)", html`<input id="hemoAptt" type="number" min="0" step="0.1" value="${hemo.aptt}" data-bind="hemo:aptt" placeholder="25.0–35.0" />`, { forId: "hemoAptt" })}
+            ${field("Thrombin Time (s)", html`<input id="hemoTt" type="number" min="0" step="0.1" value="${hemo.tt}" data-bind="hemo:tt" placeholder="14.0–20.0" />`, { forId: "hemoTt" })}
+            ${field("Reptilase Time (s)", html`<input id="hemoRt" type="number" min="0" step="0.1" value="${hemo.reptilase}" data-bind="hemo:reptilase" placeholder="14.0–21.0" />`, { forId: "hemoRt" })}
+            ${field("Fibrinogen (g/L)", html`<input id="hemoFib" type="number" min="0" step="0.1" value="${hemo.fibrinogen}" data-bind="hemo:fibrinogen" placeholder="${ev.cbcEval.isPregnant ? "3.5–6.5 (preg.)" : "2.0–4.0"}" />`, { forId: "hemoFib" })}
+            ${field("D-dimer (mg/L FEU)", html`<input id="hemoDdimer" type="number" min="0" step="0.01" value="${hemo.dDimer}" data-bind="hemo:dDimer" placeholder="<0.50" />`, { forId: "hemoDdimer" })}
+            ${field("Anti-Xa (IU/mL)", html`<input id="hemoAntiXa" type="number" min="0" step="0.01" value="${hemo.antiXa}" data-bind="hemo:antiXa" placeholder="Optional" />`, { forId: "hemoAntiXa" })}
+            ${field("ADAMTS-13 (%)", html`<input id="hemoAdamts13" type="number" min="0" step="1" value="${hemo.adamts13}" data-bind="hemo:adamts13" placeholder="<10% = TTP" />`, { forId: "hemoAdamts13" })}
           </div>
           <div class="checkbox-row" style="margin-top:0; padding-top:0; border-top:none;">
             <label class="check-label"><input type="checkbox" id="ptHistBleed" data-bind="ptBool:historyBleeding"${Store.caseState.patient.historyBleeding ? raw(" checked") : ""} /> Clinical Bleeding History</label>
@@ -905,21 +905,21 @@
         html`<div class="card-body stack-md">
           <div class="form-grid">
             ${field("Assay", html`<select id="hemoMixTarget" data-bind="hemo:mixTarget">${selectOpts([["aptt", "aPTT 1:1 Mix"], ["pt", "PT 1:1 Mix"]], hemo.mixTarget)}</select>`, { forId: "hemoMixTarget" })}
-            ${field("NPP Control (s)", html`<input id="hemoMixNpp" type="number" step="0.1" value="${hemo.mixNpp}" data-bind="hemo:mixNpp" placeholder="e.g. 30" />`, { forId: "hemoMixNpp" })}
-            ${field("Patient (s)", html`<input id="hemoMixPatient" type="number" step="0.1" value="${hemo.mixPatient}" data-bind="hemo:mixPatient" placeholder="e.g. 70" />`, { forId: "hemoMixPatient" })}
-            ${field("Immediate 1:1 Mix (s)", html`<input id="hemoMixImm" type="number" step="0.1" value="${hemo.mixImmediate}" data-bind="hemo:mixImmediate" placeholder="e.g. 35" />`, { forId: "hemoMixImm" })}
-            ${field("2 h Control Mix (s)", html`<input id="hemoMixCtrl2h" type="number" step="0.1" value="${hemo.mixControl2h}" data-bind="hemo:mixControl2h" placeholder="Optional" />`, { forId: "hemoMixCtrl2h" })}
-            ${field("2 h Incubated Mix (s)", html`<input id="hemoMixInc2h" type="number" step="0.1" value="${hemo.mixIncubated2h}" data-bind="hemo:mixIncubated2h" placeholder="Rule out FVIII inhib." />`, { forId: "hemoMixInc2h" })}
+            ${field("NPP Control (s)", html`<input id="hemoMixNpp" type="number" min="0" step="0.1" value="${hemo.mixNpp}" data-bind="hemo:mixNpp" placeholder="${hemo.mixTarget === "pt" ? "e.g. 12" : "e.g. 30"}" />`, { forId: "hemoMixNpp" })}
+            ${field("Patient (s)", html`<input id="hemoMixPatient" type="number" min="0" step="0.1" value="${hemo.mixPatient}" data-bind="hemo:mixPatient" placeholder="${hemo.mixTarget === "pt" ? "e.g. 28" : "e.g. 70"}" />`, { forId: "hemoMixPatient" })}
+            ${field("Immediate 1:1 Mix (s)", html`<input id="hemoMixImm" type="number" min="0" step="0.1" value="${hemo.mixImmediate}" data-bind="hemo:mixImmediate" placeholder="${hemo.mixTarget === "pt" ? "e.g. 14" : "e.g. 35"}" />`, { forId: "hemoMixImm" })}
+            ${field("2 h Control Mix (s)", html`<input id="hemoMixCtrl2h" type="number" min="0" step="0.1" value="${hemo.mixControl2h}" data-bind="hemo:mixControl2h" placeholder="Req. for 2 h mix" />`, { forId: "hemoMixCtrl2h" })}
+            ${field("2 h Incubated Mix (s)", html`<input id="hemoMixInc2h" type="number" min="0" step="0.1" value="${hemo.mixIncubated2h}" data-bind="hemo:mixIncubated2h" placeholder="${hemo.mixTarget === "pt" ? "2 h incubated mix" : "Rule out FVIII inhib."}" />`, { forId: "hemoMixInc2h" })}
           </div>
           <div class="results-grid">
-            <div class="result-box ${he.mixing.status === "factor_deficiency" ? "is-ok" : (he.mixing.status.startsWith("inhibitor") ? "is-err" : (he.mixing.status === "borderline" || he.mixing.status === "invalid_baseline" ? "is-warn" : ""))}">
+            <div class="result-box ${he.mixing.status === "factor_deficiency" ? "is-ok" : (he.mixing.status.startsWith("inhibitor") ? "is-err" : (["borderline", "invalid_baseline", "indeterminate_2h"].includes(he.mixing.status) ? "is-warn" : ""))}">
               <span class="result-box-label">Rosner Index (ICA)</span>
               <span class="result-box-val">${he.mixing.rosnerImm !== null ? `${he.mixing.rosnerImm}%` : "—"}</span>
               <span class="result-box-sub">${he.mixing.changPct !== null ? `Chang % Corr: ${he.mixing.changPct}%` : ""}${he.mixing.rosnerInc !== null ? ` · 2 h ICA: ${he.mixing.rosnerInc}%` : ""}</span>
             </div>
             <div class="result-box">
               <span class="result-box-label">Interpretation</span>
-              <span class="result-box-sub"><strong>${he.mixing.interpretation || "Waiting for NPP, Patient, and Immediate Mix."}</strong> ${he.mixing.detail}</span>
+              <span class="result-box-sub"><strong>${he.qcBlocked ? he.pattern.title : (he.mixing.interpretation || "Waiting for NPP, Patient, and Immediate Mix.")}</strong> ${he.mixing.detail}</span>
             </div>
           </div>
         </div>`,
@@ -934,7 +934,7 @@
               <label class="check-label"><input type="checkbox" id="hemoDicUnderlying" data-bind="hemoBool:dicUnderlyingDisorder"${hemo.dicUnderlyingDisorder ? raw(" checked") : ""} /> Known underlying DIC-associated disorder present</label>
               <div class="result-box ${he.dic.overt ? "is-err" : (he.dic.status === "non_overt" && he.dic.complete ? "is-ok" : "")}">
                 <span class="result-box-label">Classification</span>
-                <span class="result-box-val">${he.dic.status === "empty" ? "—" : (he.dic.overt ? "Overt DIC (≥5)" : (he.dic.status === "ungated" ? "Check Underlying Disorder" : (he.dic.complete ? "Non-Overt (<5)" : "Incomplete (<5 so far)")))}</span>
+                <span class="result-box-val">${he.dic.status === "empty" ? "—" : he.dic.label}</span>
                 <span class="result-box-sub">${he.dic.components.map((c) => `${c.label}: +${c.pts}`).join(" · ") || "Reads PLT (Tab 1) + PT, Fibrinogen, D-dimer above."}</span>
               </div>
             </div>`,
@@ -986,17 +986,17 @@
             ${field("nRBC Correction (/100 WBC)", html`<input id="setNrbcThr" type="number" step="1" min="1" value="${d.nrbcCorrectionThreshold}" data-bind="set:nrbcCorrectionThreshold" />`, { forId: "setNrbcThr" })}
             ${field("Critical Low Hb (g/L)", html`<input id="setCritHb" type="number" step="1" min="10" value="${d.critHbLow}" data-bind="set:critHbLow" />`, { forId: "setCritHb" })}
             ${field("Critical Low PLT (×10⁹/L)", html`<input id="setCritPlt" type="number" step="1" min="5" value="${d.critPltLow}" data-bind="set:critPltLow" />`, { forId: "setCritPlt" })}
-            ${field("Critical High INR", html`<input id="setCritInr" type="number" step="0.1" min="1.5" value="${d.critInrHigh}" data-bind="set:critInrHigh" />`, { forId: "setCritInr" })}
-            ${field("PBF Estimate Tol. (%)", html`<input id="setPbfTol" type="number" step="1" min="5" value="${d.pbfEstimateTolPct}" data-bind="set:pbfEstimateTolPct" />`, { forId: "setPbfTol" })}
-            ${field("WBC Field Factor", html`<input id="setWbcFactor" type="number" step="0.1" min="0.1" value="${d.wbcFieldFactor}" data-bind="set:wbcFieldFactor" />`, { forId: "setWbcFactor" })}
-            ${field("PLT Field Factor", html`<input id="setPltFactor" type="number" step="1" min="1" value="${d.pltFieldFactor}" data-bind="set:pltFieldFactor" />`, { forId: "setPltFactor" })}
-            ${field("Hemocytometer QC (%)", html`<input id="setHemoQc" type="number" step="1" min="1" value="${d.hemoQcPct}" data-bind="set:hemoQcPct" />`, { forId: "setHemoQc" })}
-            ${field("Rosner Corrected Max (%)", html`<input id="setRosnerMax" type="number" step="1" min="1" value="${d.rosnerCorrectMax}" data-bind="set:rosnerCorrectMax" />`, { forId: "setRosnerMax" })}
-            ${field("Rosner Inhibitor Min (%)", html`<input id="setRosnerMin" type="number" step="1" min="2" value="${d.rosnerInhibitorMin}" data-bind="set:rosnerInhibitorMin" />`, { forId: "setRosnerMin" })}
-            ${field("PT MNPT (s)", html`<input id="setPtMnpt" type="number" step="0.1" min="5" value="${d.ptMnpt}" data-bind="set:ptMnpt" />`, { forId: "setPtMnpt" })}
-            ${field("PT Reagent ISI", html`<input id="setPtIsi" type="number" step="0.01" min="0.5" value="${d.ptIsi}" data-bind="set:ptIsi" />`, { forId: "setPtIsi" })}
-            ${field("PT ULN (s)", html`<input id="setPtUln" type="number" step="0.1" min="5" value="${d.ptUln}" data-bind="set:ptUln" />`, { forId: "setPtUln" })}
-            ${field("aPTT ULN (s)", html`<input id="setApttUln" type="number" step="0.1" min="15" value="${d.apttUln}" data-bind="set:apttUln" />`, { forId: "setApttUln" })}
+            ${field("Critical High INR", html`<input id="setCritInr" type="number" step="0.1" min="1.5" max="15" value="${d.critInrHigh}" data-bind="set:critInrHigh" />`, { forId: "setCritInr" })}
+            ${field("PBF Estimate Tol. (%)", html`<input id="setPbfTol" type="number" step="1" min="5" max="100" value="${d.pbfEstimateTolPct}" data-bind="set:pbfEstimateTolPct" />`, { forId: "setPbfTol" })}
+            ${field("WBC Field Factor", html`<input id="setWbcFactor" type="number" step="0.1" min="0.1" max="10" value="${d.wbcFieldFactor}" data-bind="set:wbcFieldFactor" />`, { forId: "setWbcFactor" })}
+            ${field("PLT Field Factor", html`<input id="setPltFactor" type="number" step="1" min="1" max="50" value="${d.pltFieldFactor}" data-bind="set:pltFieldFactor" />`, { forId: "setPltFactor" })}
+            ${field("Hemocytometer QC (%)", html`<input id="setHemoQc" type="number" step="1" min="1" max="50" value="${d.hemoQcPct}" data-bind="set:hemoQcPct" />`, { forId: "setHemoQc" })}
+            ${field("Rosner Corrected Max (%)", html`<input id="setRosnerMax" type="number" step="1" min="1" max="50" value="${d.rosnerCorrectMax}" data-bind="set:rosnerCorrectMax" />`, { forId: "setRosnerMax" })}
+            ${field("Rosner Inhibitor Min (%)", html`<input id="setRosnerMin" type="number" step="1" min="2" max="80" value="${d.rosnerInhibitorMin}" data-bind="set:rosnerInhibitorMin" />`, { forId: "setRosnerMin" })}
+            ${field("PT MNPT (s)", html`<input id="setPtMnpt" type="number" step="0.1" min="5" max="30" value="${d.ptMnpt}" data-bind="set:ptMnpt" />`, { forId: "setPtMnpt" })}
+            ${field("PT Reagent ISI", html`<input id="setPtIsi" type="number" step="0.01" min="0.5" max="3" value="${d.ptIsi}" data-bind="set:ptIsi" />`, { forId: "setPtIsi" })}
+            ${field("PT ULN (s)", html`<input id="setPtUln" type="number" step="0.1" min="5" max="30" value="${d.ptUln}" data-bind="set:ptUln" />`, { forId: "setPtUln" })}
+            ${field("aPTT ULN (s)", html`<input id="setApttUln" type="number" step="0.1" min="15" max="60" value="${d.apttUln}" data-bind="set:apttUln" />`, { forId: "setApttUln" })}
             ${field("Poikilocyte Grading", html`<select id="setPoikStd" data-bind="set:poikGradingStandard">${selectOpts([["bcit", "BCIT Two-Tier"], ["icsh", "ICSH 2015"]], d.poikGradingStandard)}</select>`, { forId: "setPoikStd" })}
           </div>
         </div>`,

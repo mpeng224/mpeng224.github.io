@@ -7,18 +7,28 @@
 
   const SETTING_MINS = {
     nrbcCorrectionThreshold: 1,
-    ptMnpt: 0.01,
-    ptIsi: 0.01,
-    ptUln: 0.01,
-    apttUln: 0.01,
+    critInrHigh: 1.5,
+    ptMnpt: 5,
+    ptIsi: 0.5,
+    ptUln: 5,
+    apttUln: 15,
     wbcFieldFactor: 0.01,
     pltFieldFactor: 0.01,
     hemoQcPct: 0.01,
+    rosnerCorrectMax: 1,
+    rosnerInhibitorMin: 2,
   };
 
   const SETTING_MAX = {
+    critInrHigh: 15,
+    ptMnpt: 30,
+    ptIsi: 3.0,
+    ptUln: 30,
+    apttUln: 60,
     pbfEstimateTolPct: 100,
-    hemoQcPct: 100,
+    hemoQcPct: 50,
+    rosnerCorrectMax: 50,
+    rosnerInhibitorMin: 80,
   };
 
   const getSetting = (settings, key) => {
@@ -300,14 +310,14 @@
       }
       if (hasCoag && temp !== "frozen") {
         const isUfh = hemo.anticoagContext === "ufh";
-        const hasApttOrMix = [hemo.aptt, hemo.mixNpp, hemo.mixPatient, hemo.mixImmediate, hemo.mixControl2h, hemo.mixIncubated2h].some((v) => num(v) !== null);
+        const hasApttOrMix = num(hemo.aptt) !== null || (hemo.mixTarget !== "pt" && [hemo.mixNpp, hemo.mixPatient, hemo.mixImmediate, hemo.mixControl2h, hemo.mixIncubated2h].some((v) => num(v) !== null));
         const hasPtOrInr = num(hemo.pt) !== null || num(hemo.inr) !== null;
         if (isUfh && (hasApttOrMix || num(hemo.antiXa) !== null) && transit > 1) {
           emit("ERROR", "Stability (UFH)", `Unspun UFH specimen aged ${transit} h exceeds 1 h stability (PF4 neutralizes heparin → falsely shortened aPTT / low Anti-Xa). ${actionPhrase}`, "spTransitHours");
         } else if (hasApttOrMix && transit > 4) {
           emit("ERROR", "Stability (aPTT)", `aPTT / mixing specimen aged ${transit} h exceeds 4 h stability limit (labile Factors V/VIII degrade). ${actionPhrase}`, "spTransitHours");
         }
-        if ((hasPtOrInr || num(hemo.tt) !== null || num(hemo.fibrinogen) !== null || num(hemo.adamts13) !== null) && transit > 24) {
+        if ((hasPtOrInr || num(hemo.tt) !== null || num(hemo.reptilase) !== null || num(hemo.fibrinogen) !== null || num(hemo.dDimer) !== null || num(hemo.antiXa) !== null || num(hemo.adamts13) !== null) && transit > 24) {
           emit("ERROR", "Stability (Coag)", `Coagulation specimen aged ${transit} h exceeds 24 h RT stability limit. ${actionPhrase}`, "spTransitHours");
         }
       }
@@ -364,6 +374,8 @@
     const preg = resolvePregnancy(pt);
     if (preg.profileMismatch) {
       addIssue(issues, "WARNING", "Profile / Pregnancy", `Pregnant flag is checked with ${Config.POPULATION_PROFILES[pt.populationProfile]?.label || pt.populationProfile} profile — verify patient profile (Pregnancy 3rd Tri or Adult Female).`, "ptPregnant");
+    } else if (pt.populationProfile === "pregnancy_3rd" && pt.pregnant === false) {
+      addIssue(issues, "WARNING", "Profile / Pregnancy", "Pregnancy 3rd Trimester profile is active while the Pregnant checkbox is unchecked — pregnancy intervals remain applied.", "ptPregnant");
     }
     const isPregnant = preg.isPregnant;
     const { profile, rowMap } = getProfileTableRows(library, pt.populationProfile || "adult_combined", isPregnant);
@@ -379,14 +391,8 @@
     const rotTol = getSetting(settings, "ruleOfThreeTol");
     const nrbcThreshold = getSetting(settings, "nrbcCorrectionThreshold");
 
-    const posNum = (raw, label, target, { allowZero = true } = {}) => {
-      const v = num(raw);
-      if (v !== null && (allowZero ? v < 0 : v <= 0)) {
-        addIssue(issues, "ERROR", "Input Range", `${label} ${allowZero ? "cannot be negative" : "must be > 0"}.`, target);
-        return null;
-      }
-      return v;
-    };
+    const posNum = (raw, label, target, { allowZero = true } = {}) =>
+      parseStrictNum(raw, "Input Range", label, target, issues, { min: 0, gtZero: !allowZero }).value;
 
     const wbc = posNum(cbc.wbc, "WBC", "cbcWbc");
     const rbc = posNum(cbc.rbc, "RBC", "cbcRbc");
@@ -415,7 +421,7 @@
     }
 
     const citRecPlt = computeCitratePlt(sp.citrateRecollectPlt);
-    const citTubeInvalid = (sp.tubeType === "citrate" && !sp.fillRatioOk) || sp.tubeType === "serum";
+    const citTubeInvalid = !sp.fillRatioOk || sp.tubeType === "serum";
     const usingCitratePlt = citRecPlt !== null && !citTubeInvalid;
     const activePlt = usingCitratePlt ? citRecPlt : pltRaw;
 
@@ -1617,16 +1623,11 @@
     const ptUln = getSetting(settings, "ptUln");
     const apttUln = getSetting(settings, "apttUln");
     const rosnerMax = getSetting(settings, "rosnerCorrectMax");
-    const rosnerMin = getSetting(settings, "rosnerInhibitorMin");
+    const rosnerMin = Math.max(getSetting(settings, "rosnerInhibitorMin"), rosnerMax);
+    const normZero = (v) => (v === 0 ? 0 : v);
 
-    const posCoag = (raw, label, target, allowZero = false) => {
-      const v = num(raw);
-      if (v !== null && (allowZero ? v < 0 : v <= 0)) {
-        addIssue(issues, "ERROR", "Coag Input", `${label} must be ${allowZero ? "≥ 0" : "> 0"} (got ${v}).`, target);
-        return null;
-      }
-      return v;
-    };
+    const posCoag = (raw, label, target, allowZero = false) =>
+      parseStrictNum(raw, "Coag Input", label, target, issues, { min: 0, gtZero: !allowZero }).value;
 
     const pt = posCoag(hemo.pt, "PT", "hemoPt", false);
     const inrIn = posCoag(hemo.inr, "INR", "hemoInr", false);
@@ -1638,23 +1639,33 @@
     const antiXa = posCoag(hemo.antiXa, "Anti-Xa", "hemoAntiXa", true);
     const adamts13 = posCoag(hemo.adamts13, "ADAMTS-13", "hemoAdamts13", true);
 
-    const calcInr = pt !== null && pt > 0 && ptMnpt > 0 && ptIsi > 0 ? roundTo((pt / ptMnpt) ** ptIsi, 2) : null;
+    const rawCalcInr = pt !== null && pt > 0 && ptMnpt > 0 && ptIsi > 0 ? (pt / ptMnpt) ** ptIsi : null;
+    if (rawCalcInr !== null && !Number.isFinite(rawCalcInr)) {
+      addIssue(issues, "ERROR", "Coag Input", `PT (${pt} s) with ISI (${ptIsi}) produced a non-finite INR. Verify input and reagent settings.`, "hemoPt");
+    }
+    const calcInr = rawCalcInr !== null && Number.isFinite(rawCalcInr) ? roundTo(rawCalcInr, 2) : null;
     const inr = inrIn !== null ? inrIn : calcInr;
 
-    const hasAnyMixing = [hemo.mixNpp, hemo.mixPatient, hemo.mixImmediate, hemo.mixControl2h, hemo.mixIncubated2h].some((v) => num(v) !== null);
-    const hasAnyCoag = [pt, inr, aptt, tt, rt, fib, dDimer, antiXa, adamts13].some((v) => v !== null) || hasAnyMixing;
-    const qcBlocked = hemo.qcStatus === "fail" && hasAnyCoag;
+    const hasAnyMixRaw = [hemo.mixNpp, hemo.mixPatient, hemo.mixImmediate, hemo.mixControl2h, hemo.mixIncubated2h].some((v) => String(v ?? "").trim() !== "");
+    const hasAnyCoag = [pt, inr, aptt, tt, rt, fib, dDimer, antiXa, adamts13].some((v) => v !== null) || hasAnyMixRaw;
+    const validQcStatus = hasOwn(Config.COAG_QC_STATUSES, hemo.qcStatus);
+    if (!validQcStatus) {
+      addIssue(issues, "ERROR", "Coag QC Status", `Invalid coagulation QC status "${hemo.qcStatus}". Holding patient results until valid QC status is selected.`, "hemoQcStatus");
+    }
+    const qcBlocked = !validQcStatus || (hemo.qcStatus === "fail" && hasAnyCoag);
     if (qcBlocked) {
-      addIssue(issues, "ERROR", "Coag QC Fail", "Coagulation analyzer 2-level q8h QC FAILED — STOP reporting patient results! Troubleshoot QC, reagents, and instrument before releasing.", "hemoQcStatus");
+      if (validQcStatus) {
+        addIssue(issues, "ERROR", "Coag QC Fail", "Coagulation analyzer 2-level q8h QC FAILED — STOP reporting patient results! Troubleshoot QC, reagents, and instrument before releasing.", "hemoQcStatus");
+      }
       return {
         rowMap,
         qcBlocked: true,
         values: { pt, inr, calcInr, aptt, tt, rt, fib, dDimer, antiXa, adamts13 },
         flags: { pt: "", inr: "", aptt: "", tt: "", rt: "", fib: "", dDimer: "", antiXa: "", adamts13: "" },
         pathways: { extrinsic: "empty", intrinsic: "empty", common: "empty", fibrin: "empty" },
-        pattern: { title: "Results Held — QC Failure", detail: "Interpretations and flags are suppressed while 2-level q8h QC is in Fail state.", suggestedFactors: ["Troubleshoot QC / reagents / analyzer", "Rerun QC and verify in control"] },
+        pattern: { title: "Results Held — QC Failure", detail: "Interpretations and flags are suppressed while 2-level q8h QC is in Fail or invalid state.", suggestedFactors: ["Troubleshoot QC / reagents / analyzer", "Rerun QC and verify in control"] },
         mixing: { status: "empty", rosnerImm: null, changPct: null, rosnerInc: null, interpretation: "", detail: "" },
-        dic: { status: "empty", score: null, components: [], overt: false, complete: false },
+        dic: { status: "empty", score: null, label: "", components: [], overt: false, complete: false },
         hit: { status: "empty", score: null, risk: "", recommendation: "" },
         tma: null,
         criticals: [],
@@ -1665,10 +1676,18 @@
       addIssue(issues, "WARNING", "Coag QC Warning", "1₂s QC warning — review Levey-Jennings chart backwards across both levels before reporting.", "hemoQcStatus");
     }
 
-    const antiXaRow = hemo.anticoagContext === "lmwh"
+    const validAnticoag = !hemo.anticoagContext || hasOwn(Config.ANTICOAGULANT_CONTEXTS, hemo.anticoagContext);
+    if (!validAnticoag) {
+      addIssue(issues, "ERROR", "Anticoagulant Context", `Unknown anticoagulant context "${hemo.anticoagContext}".`, "hemoAnticoag");
+    }
+    const acCtx = validAnticoag && hemo.anticoagContext ? hemo.anticoagContext : "none";
+
+    const antiXaRow = acCtx === "lmwh"
       ? rowMap.get("ANTIXA_LMWH")
-      : (hemo.anticoagContext === "ufh" ? rowMap.get("ANTIXA_UFH") : undefined);
+      : (acCtx === "ufh" ? rowMap.get("ANTIXA_UFH") : undefined);
     const apttCritHigh = rowMap.get("APTT")?.critHigh ?? 100;
+    const admRow = rowMap.get("ADAMTS13");
+    const admCritLow = admRow?.critLow ?? 10;
     const flags = {
       pt: flagValue(pt, rowMap.get("PT")),
       inr: flagValue(inr, rowMap.get("INR"), null, critInrHigh, { critHighInclusive: true }),
@@ -1678,9 +1697,12 @@
       fib: flagValue(fib, rowMap.get("FIB")),
       dDimer: flagValue(dDimer, rowMap.get("DDIMER"), null, null, { refHighInclusive: false }),
       antiXa: antiXaRow ? flagValue(antiXa, antiXaRow) : "",
-      adamts13: flagValue(adamts13, rowMap.get("ADAMTS13")),
+      adamts13: flagValue(adamts13, admRow, admCritLow, null),
     };
 
+    if (inrIn !== null && calcInr !== null && Math.abs(inrIn - calcInr) > Math.max(0.5, calcInr * 0.25)) {
+      addIssue(issues, "WARNING", "INR Consistency", `Entered INR (${inrIn}) diverges substantially from calculated INR (${calcInr}) for PT ${pt} s (MNPT ${ptMnpt}, ISI ${ptIsi}). Verify inputs and reagent ISI.`, "hemoInr");
+    }
     if (pt !== null && flags.pt === "CRIT-H") {
       const msg = `Critical high PT (${pt} s > ${rowMap.get("PT").critHigh} s). Immediate physician notification.`;
       criticals.push(msg);
@@ -1689,7 +1711,7 @@
     if (inr !== null && flags.inr === "CRIT-H") {
       const msg = `Critical high INR (${inr} ≥ ${critInrHigh}). High bleeding risk — immediate physician notification.`;
       criticals.push(msg);
-      addIssue(issues, "ERROR", "Critical INR", msg, "hemoPt");
+      addIssue(issues, "ERROR", "Critical INR", msg, inrIn !== null ? "hemoInr" : "hemoPt");
     }
     if (aptt !== null && flags.aptt === "CRIT-H") {
       const msg = `Critical high aPTT (${aptt} s ≥ ${apttCritHigh} s). Immediate notification; rule out heparin overdose, severe factor deficiency, or inhibitor.`;
@@ -1702,23 +1724,22 @@
       addIssue(issues, "ERROR", "Critical TT", msg, "hemoTt");
     }
     const fibRow = rowMap.get("FIB");
-    const fibCritLow = fibRow?.critLow ?? 1.0;
-    const fibPregLow = fibRow?.refLow ?? 3.5;
-    if (fib !== null && flags.fib === "CRIT-L") {
+    const isPregFibRow = fibRow?.code === "FIB_PREG";
+    const fibCritLow = isPregnant ? (isPregFibRow ? fibRow.critLow : 1.5) : (fibRow?.critLow ?? 1.0);
+    const fibPregLow = isPregFibRow ? fibRow.refLow : 3.5;
+    if (fib !== null && (isPregnant ? fib < fibCritLow : flags.fib === "CRIT-L")) {
       const msg = `Critical low Fibrinogen (${fib} g/L < ${fibCritLow} g/L${isPregnant ? " pregnancy threshold" : ""}). Severe hypofibrinogenemia / bleeding risk.`;
       criticals.push(msg);
       addIssue(issues, "ERROR", "Critical Fibrinogen", msg, "hemoFib");
     } else if (isPregnant && fib !== null && fib < fibPregLow) {
-      addIssue(issues, "WARNING", "Obstetric Fibrinogen", `Fibrinogen ${fib} g/L is below the 3rd-trimester RI (${fibPregLow}–${fibRow?.refHigh ?? 6.5} g/L). Normal non-pregnant levels can represent early obstetric DIC.`, "hemoFib");
+      addIssue(issues, "WARNING", "Obstetric Fibrinogen", `Fibrinogen ${fib} g/L is below the 3rd-trimester RI (${fibPregLow}–${isPregFibRow ? fibRow.refHigh : 6.5} g/L). Normal non-pregnant levels can represent early obstetric DIC.`, "hemoFib");
     }
     if (fib !== null && flags.fib === "CRIT-H") {
       const msg = `Critical high Fibrinogen (${fib} g/L > ${fibRow.critHigh} g/L). Severe acute-phase / prothrombotic elevation.`;
       criticals.push(msg);
       addIssue(issues, "ERROR", "Critical Fibrinogen", msg, "hemoFib");
     }
-    const admRow = rowMap.get("ADAMTS13");
-    const admCritLow = admRow?.critLow ?? 10;
-    if (adamts13 !== null && (admRow ? flags.adamts13 === "CRIT-L" : adamts13 < 10)) {
+    if (adamts13 !== null && flags.adamts13 === "CRIT-L") {
       const msg = `Critical low ADAMTS-13 (${adamts13}% < ${admCritLow}%): confirms Thrombotic Thrombocytopenic Purpura (TTP).`;
       criticals.push(msg);
       addIssue(issues, "ERROR", "ADAMTS-13", msg, "hemoAdamts13");
@@ -1728,10 +1749,14 @@
       criticals.push(msg);
       addIssue(issues, "ERROR", "Critical Anti-Xa", msg, "hemoAntiXa");
     }
+    if (acCtx === "doac_xa" && antiXa !== null) {
+      addIssue(issues, "INFO", "Anti-Xa Calibration", "Direct Xa inhibitor Anti-Xa requires a drug-specific chromogenic calibrator (apixaban/rivaroxaban/edoxaban); UFH/LMWH reference flags are not applied.", "hemoAntiXa");
+    }
 
     const ttUln = rowMap.get("TT")?.refHigh ?? 20.0;
     const rtUln = rowMap.get("RT")?.refHigh ?? 21.0;
-    const fibLowRef = rowMap.get("FIB")?.refLow ?? 2.0;
+    const fibLowRef = isPregnant ? fibPregLow : (fibRow?.refLow ?? 2.0);
+    const ddRefHigh = rowMap.get("DDIMER")?.refHigh ?? 0.5;
 
     const ptHigh = pt !== null && pt > ptUln;
     const inrHigh = inr !== null && inr > (rowMap.get("INR")?.refHigh ?? 1.2);
@@ -1746,7 +1771,7 @@
       extrinsic: !hasExtrinsic ? "empty" : (extrinsicHigh ? "prolonged" : "normal"),
       intrinsic: aptt === null ? "empty" : (apttHigh ? "prolonged" : "normal"),
       common: !hasExtrinsic && aptt === null ? "empty" : (extrinsicHigh && apttHigh ? "prolonged" : "normal"),
-      fibrin: tt === null && fib === null ? "empty" : (ttHigh || fibLow ? "prolonged" : "normal"),
+      fibrin: tt === null && rt === null && fib === null ? "empty" : (ttHigh || rtHigh || fibLow ? "prolonged" : "normal"),
     };
 
     const patternParts = [];
@@ -1762,20 +1787,20 @@
       suggestedFactors.push("Fibrinogen & D-dimer", "Factors X, V, II (FV normal in Vit K def, ↓ in liver/DIC)", "1:1 Mixing Study");
     } else if (extrinsicHigh && !apttHigh) {
       title = "Isolated Prolonged PT/INR (Extrinsic Pathway)";
-      patternParts.push(hemo.anticoagContext === "warfarin"
+      patternParts.push(acCtx === "warfarin"
         ? "Consistent with warfarin therapy (Factor VII shortest t½)."
         : "Differential: early Vitamin K deficiency, early liver disease, Factor VII deficiency, or warfarin/DOAC.");
       suggestedFactors.push("Factor VII", "1:1 PT Mixing Study", "Vitamin K / LFTs");
     } else if (apttHigh && !extrinsicHigh) {
       title = "Isolated Prolonged aPTT (Intrinsic Pathway)";
-      const laClue = hemo.anticoagContext !== "ufh" && histThromb && !histBleed
+      const laClue = acCtx === "none" && histThromb && !histBleed
         ? " Thrombosis history without bleeding favors Lupus Anticoagulant / APS over a bleeding factor deficiency."
         : "";
-      patternParts.push((hemo.anticoagContext === "ufh"
+      patternParts.push((acCtx === "ufh"
         ? "Consistent with unfractionated heparin (UFH) therapy."
         : "Differential: Hemophilia A (VIII), B (IX), XI, XII/Pre-K/HMWK deficiency, Lupus Anticoagulant, FVIII inhibitor, vWD, or heparin.") + laClue);
       suggestedFactors.push("1:1 aPTT Mixing Study", "Factors VIII, IX, XI, XII", "Lupus Anticoagulant (dRVVT)");
-    } else if (hasExtrinsic || aptt !== null) {
+    } else if (hasExtrinsic && aptt !== null && !ttHigh && !rtHigh && !fibLow) {
       title = "Normal Screening PT / aPTT";
       patternParts.push(histBleed
         ? "Coagulation screen intact despite reported clinical bleeding — prioritize platelet function/vWD, Factor XIII deficiency, or vascular disorder."
@@ -1784,13 +1809,25 @@
         addIssue(issues, "WARNING", "Bleeding History", "Normal PT/aPTT with clinical bleeding history — evaluate vWD, platelet function defect, Factor XIII deficiency, or vascular disorder.", "ptHistBleed");
       }
       suggestedFactors.push("vWF panel", "Platelet function / PFA", "Factor XIII screen");
+    } else if (hasExtrinsic || aptt !== null) {
+      const missing = !hasExtrinsic ? "PT/INR" : (aptt === null ? "aPTT" : "");
+      if (missing) {
+        title = `Incomplete Coagulation Screen (Missing ${missing})`;
+        patternParts.push(`Entered screening result is normal, but ${missing} is pending before calling the coagulation screen intact.`);
+      }
     }
 
     if (ttHigh && rt !== null && !rtHigh) {
-      const note = "Prolonged TT with normal Reptilase Time: classic heparin (UFH) or DTI (dabigatran) effect.";
+      const note = fibLow
+        ? "Prolonged TT with normal Reptilase Time despite low fibrinogen — consider heparin/DTI effect masking dysfibrinogenemia or verify Clauss fibrinogen."
+        : "Prolonged TT with normal Reptilase Time: classic heparin (UFH) or DTI (dabigatran) effect.";
       title = title ? `${title} + Heparin/DTI TT Pattern` : "Prolonged TT with Normal Reptilase Time";
       patternParts.push(note);
-      suggestedFactors.push("Check line draw / heparin history", "Anti-Xa");
+      if (acCtx === "doac_dti") {
+        suggestedFactors.push("Confirm dabigatran timing / last dose");
+      } else {
+        suggestedFactors.push("Check line draw / heparin history", "Anti-Xa");
+      }
     } else if (ttHigh && rtHigh) {
       const note = "Prolonged TT & Reptilase Time: hypofibrinogenemia, dysfibrinogenemia, or elevated FDPs/DIC.";
       title = title ? `${title} + Dysfibrinogenemia/FDP` : "Prolonged TT & Reptilase Time";
@@ -1800,85 +1837,194 @@
       title = title && title !== "Normal Screening PT / aPTT" ? `${title} + Prolonged TT` : "Isolated Prolonged Thrombin Time";
       patternParts.push("Order Reptilase Time to separate heparin/DTI (normal RT) from fibrinogen defect/FDP (prolonged RT).");
       suggestedFactors.push("Reptilase Time", "Clauss Fibrinogen");
+    } else if (rtHigh) {
+      title = title ? `${title} + Prolonged Reptilase Time` : "Isolated Prolonged Reptilase Time";
+      patternParts.push("Prolonged Reptilase Time (heparin/DTI-insensitive): evaluate dysfibrinogenemia, hypofibrinogenemia, or elevated FDPs.");
+      suggestedFactors.push("Clauss Fibrinogen", "D-dimer / FDP");
+    }
+
+    if (acCtx === "warfarin") {
+      if (hasExtrinsic && !extrinsicHigh) {
+        addIssue(issues, "WARNING", "Anticoagulant Consistency", "Warfarin context selected, but PT/INR is within normal limits — verify adherence, dose, or drug selection.", "hemoAnticoag");
+      }
+      if (ttHigh && rt !== null && !rtHigh) {
+        addIssue(issues, "WARNING", "Anticoagulant Consistency", "Prolonged TT with normal Reptilase Time suggests heparin/DTI contamination or bridging, not warfarin effect alone.", "hemoTt");
+      }
+      if (antiXa !== null && antiXa >= 0.1) {
+        addIssue(issues, "WARNING", "Anticoagulant Consistency", `Detectable Anti-Xa (${antiXa} IU/mL) reported under warfarin context — check for heparin/LMWH/DOAC overlap.`, "hemoAntiXa");
+      }
+    } else if (acCtx === "ufh" && apttHigh && tt !== null && !ttHigh) {
+      addIssue(issues, "WARNING", "Anticoagulant Consistency", "UFH context with prolonged aPTT but normal TT — evaluate lupus anticoagulant, factor deficiency, or non-UFH cause.", "hemoTt");
+    } else if (acCtx === "doac_dti") {
+      if (apttHigh && tt !== null && !ttHigh) {
+        addIssue(issues, "WARNING", "Anticoagulant Consistency", "Dabigatran (DTI) context with prolonged aPTT but normal TT makes clinically significant DTI effect unlikely.", "hemoTt");
+      }
+      if (antiXa !== null && antiXa >= 0.1) {
+        addIssue(issues, "WARNING", "Anticoagulant Consistency", `Detectable Anti-Xa (${antiXa} IU/mL) reported under DTI (dabigatran) context — verify anticoagulant drug.`, "hemoAntiXa");
+      }
+    } else if (acCtx === "doac_xa" && ttHigh) {
+      addIssue(issues, "WARNING", "Anticoagulant Consistency", "Direct Xa inhibitors do not typically prolong Thrombin Time — rule out heparin/DTI contamination or fibrinogen defect.", "hemoTt");
+    } else if (acCtx === "lmwh" && ((aptt !== null && aptt > apttUln + 15) || ttHigh)) {
+      addIssue(issues, "WARNING", "Anticoagulant Consistency", "Markedly prolonged aPTT/TT exceeds typical LMWH effect — rule out UFH contamination, supratherapeutic dose, or underlying coagulopathy.", "hemoAptt");
     }
 
     const pattern = { title, detail: patternParts.join(" "), suggestedFactors: [...new Set(suggestedFactors)] };
 
-    // 1:1 Mixing Study (Rosner ICA + Chang % Correction + 2h Incubation)
-    const mixNpp = num(hemo.mixNpp);
-    const mixPt = num(hemo.mixPatient);
-    const mixImm = num(hemo.mixImmediate);
-    const mixCtrl2h = num(hemo.mixControl2h);
-    const mixInc2h = num(hemo.mixIncubated2h);
-    let mixing = { status: "empty", rosnerImm: null, changPct: null, rosnerInc: null, interpretation: "", detail: "" };
-    if (mixNpp !== null && mixPt !== null && mixImm !== null) {
-      if (mixNpp <= 0 || mixPt <= 0 || mixImm <= 0) {
-        addIssue(issues, "ERROR", "Mixing Study Input", "Mixing study clotting times must be > 0 s.", "hemoMixPatient");
-      } else if (mixPt <= mixNpp) {
+    const validMixTarget = !hemo.mixTarget || hemo.mixTarget === "aptt" || hemo.mixTarget === "pt";
+    if (!validMixTarget) {
+      addIssue(issues, "ERROR", "Mixing Study", `Invalid mixing study target "${hemo.mixTarget}". Select aPTT or PT.`, "hemoMixTarget");
+    }
+    const isPtMix = hemo.mixTarget === "pt";
+    const mixTarget = isPtMix ? "pt" : "aptt";
+    const mixLabel = isPtMix ? "PT" : "aPTT";
+    const mixNppP = parseStrictNum(hemo.mixNpp, "Mixing Study Input", "NPP control time", "hemoMixNpp", issues, { gtZero: true });
+    const mixPtP = parseStrictNum(hemo.mixPatient, "Mixing Study Input", "Patient baseline time", "hemoMixPatient", issues, { gtZero: true });
+    const mixImmP = parseStrictNum(hemo.mixImmediate, "Mixing Study Input", "Immediate 1:1 mix time", "hemoMixImm", issues, { gtZero: true });
+    const mixCtrl2hP = parseStrictNum(hemo.mixControl2h, "Mixing Study Input", "2 h control mix time", "hemoMixCtrl2h", issues, { gtZero: true });
+    const mixInc2hP = parseStrictNum(hemo.mixIncubated2h, "Mixing Study Input", "2 h incubated mix time", "hemoMixInc2h", issues, { gtZero: true });
+
+    const immPresentCount = [mixNppP.present, mixPtP.present, mixImmP.present].filter(Boolean).length;
+    if (immPresentCount > 0 && immPresentCount < 3) {
+      addIssue(issues, "INFO", "Mixing Study Input", "Enter NPP, Patient, and Immediate 1:1 Mix times to calculate Rosner ICA.", !mixNppP.present ? "hemoMixNpp" : (!mixPtP.present ? "hemoMixPatient" : "hemoMixImm"));
+    }
+    if (mixCtrl2hP.present && !mixInc2hP.present) {
+      addIssue(issues, "INFO", "Mixing Study Control", "2 h NPP control entered without 2 h incubated patient mix.", "hemoMixInc2h");
+    }
+
+    let mixing = { status: "empty", target: mixTarget, rosnerImm: null, changPct: null, rosnerInc: null, interpretation: "", detail: "" };
+    if (validMixTarget && !mixNppP.invalid && !mixPtP.invalid && !mixImmP.invalid && mixNppP.value !== null && mixPtP.value !== null && mixImmP.value !== null) {
+      const mixNpp = mixNppP.value;
+      const mixPt = mixPtP.value;
+      const mixImm = mixImmP.value;
+      const targetUln = isPtMix ? ptUln : apttUln;
+      const screenVal = isPtMix ? pt : aptt;
+      if (mixPt <= mixNpp) {
         mixing = {
           status: "invalid_baseline",
-          rosnerImm: 0,
+          target: mixTarget,
+          rosnerImm: null,
           changPct: null,
           rosnerInc: null,
           interpretation: "Patient Baseline Not Prolonged vs NPP",
-          detail: `Patient (${mixPt} s) must exceed NPP (${mixNpp} s) before interpreting a 1:1 mixing study.`,
+          detail: `Patient (${mixPt} s) must exceed NPP (${mixNpp} s) before interpreting a 1:1 ${mixLabel} mixing study.`,
         };
         addIssue(issues, "WARNING", "Mixing Study", mixing.detail, "hemoMixPatient");
       } else {
-        const rosnerImm = roundTo(((mixImm - mixNpp) / mixPt) * 100, 1);
-        const changPct = roundTo(((mixPt - mixImm) / (mixPt - mixNpp)) * 100, 1);
-        let invalid2h = false;
-        if ((mixCtrl2h !== null && mixCtrl2h <= 0) || (mixInc2h !== null && mixInc2h <= 0)) {
-          invalid2h = true;
-          addIssue(issues, "ERROR", "Mixing Study Input", "2 h mixing study clotting times must be > 0 s.", "hemoMixInc2h");
+        if (mixPt <= targetUln) {
+          addIssue(issues, "WARNING", "Mixing Study", `Mixing baseline ${mixLabel} (${mixPt} s) does not exceed ULN (${targetUln} s). Verify clinical indication for mixing study.`, "hemoMixPatient");
         }
-        if (!invalid2h && mixInc2h !== null && mixCtrl2h === null) {
-          addIssue(issues, "INFO", "Mixing Study Control", "2 h incubated mix entered without 2 h NPP control; using baseline NPP as reference.", "hemoMixCtrl2h");
+        if (screenVal !== null && Math.abs(mixPt - screenVal) > Math.max(3, screenVal * 0.15)) {
+          addIssue(issues, "WARNING", "Mixing Study", `Mixing baseline ${mixLabel} (${mixPt} s) diverges from screening ${mixLabel} (${screenVal} s). Confirm assay target and specimen match.`, "hemoMixPatient");
         }
-        const ctrlRef2h = !invalid2h && mixCtrl2h !== null ? mixCtrl2h : mixNpp;
-        const rosnerInc = !invalid2h && mixInc2h !== null ? roundTo(((mixInc2h - ctrlRef2h) / mixPt) * 100, 1) : null;
-        const incDeltaOverCtrl = !invalid2h && mixInc2h !== null ? roundTo((mixInc2h - mixImm) - (ctrlRef2h - mixNpp), 1) : null;
+        const rosnerImmRaw = ((mixImm - mixNpp) / mixPt) * 100;
+        const changPctRaw = ((mixPt - mixImm) / (mixPt - mixNpp)) * 100;
+        const rosnerImm = normZero(roundTo(rosnerImmRaw, 1));
+        const changPct = normZero(roundTo(changPctRaw, 1));
+        const invalid2h = mixCtrl2hP.invalid || mixInc2hP.invalid;
+        const mixCtrl2h = invalid2h ? null : mixCtrl2hP.value;
+        const mixInc2h = invalid2h ? null : mixInc2hP.value;
+
+        if (!invalid2h && mixCtrl2h !== null) {
+          const ctrlDrift = mixCtrl2h - mixNpp;
+          if (ctrlDrift < -2) {
+            addIssue(issues, "WARNING", "Mixing Study Control", `2 h control (${mixCtrl2h} s) is >2 s shorter than baseline NPP (${mixNpp} s). Verify incubated control integrity.`, "hemoMixCtrl2h");
+          } else if (ctrlDrift > 10) {
+            addIssue(issues, "WARNING", "Mixing Study Control", `2 h control (${mixCtrl2h} s) drifted +${roundTo(ctrlDrift, 1)} s above baseline NPP (${mixNpp} s). Labile factor decay may invalidate 2 h mixing interpretation.`, "hemoMixCtrl2h");
+          }
+        }
+
+        const missing2hCtrl = !invalid2h && mixInc2h !== null && mixCtrl2h === null;
+        if (missing2hCtrl) {
+          addIssue(issues, "WARNING", "Mixing Study Control", "Paired 2 h incubated NPP control is required before diagnosing a time-dependent inhibitor (labile FV/FVIII decay at 37 °C can mimic an inhibitor).", "hemoMixCtrl2h");
+        }
+
+        const hasPaired2h = !invalid2h && mixInc2h !== null && mixCtrl2h !== null;
+        const rosnerIncRaw = hasPaired2h ? ((mixInc2h - mixCtrl2h) / mixPt) * 100 : null;
+        const incDeltaRaw = hasPaired2h ? (mixInc2h - mixImm) - (mixCtrl2h - mixNpp) : null;
+        const rosnerInc = rosnerIncRaw !== null ? normZero(roundTo(rosnerIncRaw, 1)) : null;
+        const incDeltaOverCtrl = incDeltaRaw !== null ? normZero(roundTo(incDeltaRaw, 1)) : null;
         const driftFmt = incDeltaOverCtrl !== null ? `${incDeltaOverCtrl >= 0 ? "+" : ""}${incDeltaOverCtrl} s` : "";
-        const delayedInhibitor = !invalid2h && rosnerInc !== null && (rosnerInc > rosnerMin || (incDeltaOverCtrl !== null && incDeltaOverCtrl >= 5.0));
+        const delayedInhibitor = hasPaired2h && mixInc2h > mixCtrl2h && mixInc2h > mixImm && (rosnerIncRaw > rosnerMin || incDeltaRaw >= 5.0 - 1e-9);
+        const delayedBorderline = hasPaired2h && !delayedInhibitor && rosnerIncRaw >= rosnerMax && rosnerIncRaw <= rosnerMin;
+        const delayedLabel = isPtMix ? "Time- & Temp-Dependent Inhibitor (Extrinsic/Common)" : "Time- & Temp-Dependent Inhibitor (Suspect FVIII Inhibitor)";
+        const delayedWorkup = isPtMix ? "Order specific extrinsic/common factor assays (VII, X, V, II) and inhibitor workup." : "Order Factor VIII activity and Bethesda inhibitor titer.";
 
         if (mixImm < mixNpp) {
           addIssue(issues, "WARNING", "Mixing Study", `Immediate 1:1 mix (${mixImm} s) is shorter than NPP (${mixNpp} s), producing negative ICA (${rosnerImm}%). Check assay precision/control.`, "hemoMixImm");
+        } else if (mixImm > mixPt) {
+          addIssue(issues, "WARNING", "Mixing Study", `Immediate 1:1 mix (${mixImm} s) is longer than patient baseline (${mixPt} s; Chang ${changPct}%). Consider lupus cofactor effect or sample error.`, "hemoMixImm");
+        }
+        if (rosnerImmRaw < rosnerMax && changPctRaw < 58) {
+          addIssue(issues, "WARNING", "Mixing Study", `Rosner ICA (${rosnerImm}%) indicates correction while Chang correction (${changPct}%) is <58%. Review borderline/low-baseline mix with specific factor assays.`, "hemoMixImm");
+        } else if (rosnerImmRaw > rosnerMin && changPctRaw >= 70) {
+          addIssue(issues, "WARNING", "Mixing Study", `Rosner ICA (${rosnerImm}%) indicates non-correction while Chang correction (${changPct}%) is ≥70%. Review high-baseline mix with factor assays and LA testing.`, "hemoMixImm");
+        }
+        if (hasPaired2h && rosnerIncRaw < 0) {
+          addIssue(issues, "WARNING", "Mixing Study", `2 h incubated mix (${mixInc2h} s) is shorter than 2 h control (${mixCtrl2h} s), yielding negative 2 h ICA (${rosnerInc}%).`, "hemoMixInc2h");
         }
 
-        if (rosnerImm > rosnerMin) {
-          const delayedNote = delayedInhibitor ? ` Also prolonged further after 2 h @ 37 °C (ICA ${rosnerInc}%, net drift ${driftFmt}) — consider coexisting time-dependent FVIII inhibitor / Bethesda titer.` : "";
+        if (rosnerImmRaw > rosnerMin) {
+          const delayedNote = delayedInhibitor
+            ? ` Also prolonged further after 2 h @ 37 °C (ICA ${rosnerInc}%, net drift ${driftFmt}) — consider coexisting time-dependent ${isPtMix ? "extrinsic/common inhibitor" : "FVIII inhibitor / Bethesda titer"}.`
+            : (hasPaired2h && rosnerIncRaw > rosnerMin && incDeltaRaw <= 0 ? ` Remained elevated at 2 h (ICA ${rosnerInc}%, net drift ${driftFmt}) without further prolongation.` : "");
           mixing = {
             status: "inhibitor_immediate",
+            target: mixTarget,
             rosnerImm,
             changPct,
             rosnerInc,
             interpretation: "Immediate-Acting Inhibitor (Does Not Correct)",
             detail: `Rosner ICA ${rosnerImm}% (> ${rosnerMin}%): suspect Lupus Anticoagulant (dRVVT), heparin contamination, DOAC, or potent factor inhibitor.${delayedNote}`,
           };
+        } else if (missing2hCtrl) {
+          mixing = {
+            status: "indeterminate_2h",
+            target: mixTarget,
+            rosnerImm,
+            changPct,
+            rosnerInc: null,
+            interpretation: "2 h Incubation Held — Missing 2 h NPP Control",
+            detail: `Immediate ICA ${rosnerImm}% (Chang ${changPct}%). Enter a paired 2 h incubated NPP control before classifying 2 h ${mixLabel} mix results.`,
+          };
         } else if (delayedInhibitor) {
           mixing = {
             status: "inhibitor_delayed",
+            target: mixTarget,
             rosnerImm,
             changPct,
             rosnerInc,
-            interpretation: "Time- & Temp-Dependent Inhibitor (Suspect FVIII Inhibitor)",
-            detail: `Immediate ICA ${rosnerImm}%, prolonged after 2 h @ 37 °C (ICA ${rosnerInc}%, net drift ${driftFmt}). Order Bethesda inhibitor titer.`,
+            interpretation: delayedLabel,
+            detail: `Immediate ICA ${rosnerImm}%, prolonged after 2 h @ 37 °C (ICA ${rosnerInc}%, net drift ${driftFmt}). ${delayedWorkup}`,
           };
-          addIssue(issues, "WARNING", "Mixing Study", `${mixing.interpretation}: order Factor VIII activity and Bethesda assay.`, "hemoMixInc2h");
-        } else if (rosnerImm < rosnerMax) {
+          addIssue(issues, "WARNING", "Mixing Study", `${mixing.interpretation}: ${delayedWorkup}`, "hemoMixInc2h");
+        } else if (rosnerImmRaw < rosnerMax && delayedBorderline) {
+          mixing = {
+            status: "borderline",
+            target: mixTarget,
+            rosnerImm,
+            changPct,
+            rosnerInc,
+            interpretation: "Borderline at 2 h Incubation",
+            detail: `Immediate ICA ${rosnerImm}% corrected, but 2 h ICA (${rosnerInc}%) lies between ${rosnerMax}% and ${rosnerMin}%. ${delayedWorkup}`,
+          };
+        } else if (rosnerImmRaw < rosnerMax) {
           mixing = {
             status: "factor_deficiency",
+            target: mixTarget,
             rosnerImm,
             changPct,
             rosnerInc,
-            interpretation: !invalid2h && mixInc2h !== null ? "Factor Deficiency (Corrected Immediate & 2 h)" : "Corrected Immediately — Perform 2 h Incubation",
-            detail: !invalid2h && mixInc2h !== null
-              ? `Rosner ICA ${rosnerImm}% (< ${rosnerMax}%) and remained corrected at 2 h (${rosnerInc}%). Assay deficient ${hemo.mixTarget === "pt" ? "extrinsic/common (VII, X, V, II)" : "intrinsic/common (VIII, IX, XI, XII)"} factors.`
-              : `Rosner ICA ${rosnerImm}% (< ${rosnerMax}%). Incubate 2 h @ 37 °C to exclude a time-dependent Factor VIII inhibitor.`,
+            interpretation: hasPaired2h ? "Factor Deficiency (Corrected Immediate & 2 h)" : (isPtMix ? "Immediate Correction — Factor Assay Indicated" : "Corrected Immediately — Perform 2 h Incubation"),
+            detail: hasPaired2h
+              ? `Rosner ICA ${rosnerImm}% (< ${rosnerMax}%) and remained corrected at 2 h (${rosnerInc}%). Assay deficient ${isPtMix ? "extrinsic/common (VII, X, V, II)" : "intrinsic/common (VIII, IX, XI, XII)"} factors.`
+              : (isPtMix
+                ? `Rosner ICA ${rosnerImm}% (< ${rosnerMax}%). Assay deficient extrinsic/common factors (VII, X, V, II).`
+                : `Rosner ICA ${rosnerImm}% (< ${rosnerMax}%). Incubate 2 h @ 37 °C to exclude a time-dependent Factor VIII inhibitor.`),
           };
         } else {
           mixing = {
             status: "borderline",
+            target: mixTarget,
             rosnerImm,
             changPct,
             rosnerInc,
@@ -1889,10 +2035,10 @@
       }
     }
 
-    // ISTH Overt DIC Score (Taylor et al. 2001: PLT >100 = 0, <100 = 1, <50 = 2)
     const activePlt = cbcEval.values.activePlt;
+    const edtaClumpsActive = Boolean(caseState?.specimen?.edtaClumpsSeen) || (Array.isArray(caseState?.morphology?.wbcFlags) && caseState.morphology.wbcFlags.includes("platelet_clumps"));
     const underlying = Boolean(hemo.dicUnderlyingDisorder);
-    let dic = { status: "empty", score: null, components: [], overt: false, complete: false };
+    let dic = { status: "empty", score: null, label: "", components: [], overt: false, complete: false };
     const dicHasData = activePlt !== null || pt !== null || fib !== null || dDimer !== null;
     if (dicHasData) {
       const comps = [];
@@ -1903,45 +2049,71 @@
         comps.push({ label: "Platelets", value: `${activePlt} ×10⁹/L`, pts });
       }
       if (dDimer !== null) {
-        const pts = dDimer > 4.0 ? 3 : (dDimer >= 0.5 ? 2 : 0);
+        const pts = dDimer > 4.0 ? 3 : (dDimer >= ddRefHigh ? 2 : 0);
         score += pts;
         comps.push({ label: "D-dimer", value: `${dDimer} mg/L FEU`, pts });
       }
       if (pt !== null) {
-        const prolong = roundTo(pt - ptUln, 1);
-        const pts = prolong >= 6 ? 2 : (prolong >= 3 ? 1 : 0);
+        const prolongRaw = pt - ptUln;
+        const prolong = roundTo(prolongRaw, 1);
+        const pts = prolongRaw >= 6 - 1e-9 ? 2 : (prolongRaw >= 3 - 1e-9 ? 1 : 0);
         score += pts;
         comps.push({ label: "PT Prolongation", value: `${prolong > 0 ? `+${prolong}` : prolong} s`, pts });
       }
       if (fib !== null) {
-        const pts = fib < 1.0 ? 1 : 0;
+        const pts = fib <= 1.0 + 1e-9 ? 1 : 0;
         score += pts;
         comps.push({ label: "Fibrinogen", value: `${fib} g/L`, pts });
       }
       const complete = comps.length === 4;
       const overt = underlying && score >= 5;
+      let dicLabel;
+      if (!underlying) dicLabel = complete ? "Ungated" : `Ungated (${comps.length}/4)`;
+      else if (overt) dicLabel = complete ? "Overt DIC" : `Provisional Overt DIC (${comps.length}/4)`;
+      else dicLabel = complete ? "Non-Overt" : `Incomplete (${comps.length}/4)`;
       dic = {
         status: !underlying ? "ungated" : (overt ? "overt" : "non_overt"),
         score,
+        label: dicLabel,
         components: comps,
         overt,
         complete,
       };
       if (overt) {
-        addIssue(issues, "ERROR", "ISTH Overt DIC", `ISTH Overt DIC score ${score}/8${complete ? "" : " (partial)"} (≥5 with underlying trigger). Urgent management and repeat monitoring q6–24h.`, "hemoDicUnderlying");
+        addIssue(issues, "ERROR", "ISTH Overt DIC", `ISTH Overt DIC score ${score}/8${complete ? "" : ` (${comps.length}/4 partial)`} (≥5 with underlying trigger). Urgent management and repeat monitoring q6–24h.`, "hemoDicUnderlying");
       } else if (!underlying && score >= 5) {
         addIssue(issues, "INFO", "ISTH DIC Gate", `Calculated DIC components sum to ${score}/8, but ISTH Overt DIC criteria apply ONLY when a known underlying DIC-associated disorder is checked.`, "hemoDicUnderlying");
       }
       if (underlying && !complete) {
-        addIssue(issues, "INFO", "ISTH DIC Incomplete", `Only ${comps.length}/4 DIC parameters entered — enter PLT, PT, fibrinogen, and D-dimer for a complete score.`, "hemoFib");
+        const inrNote = pt === null && inrIn !== null ? " Note: INR does not substitute for PT prolongation in seconds." : "";
+        addIssue(issues, "INFO", "ISTH DIC Incomplete", `Only ${comps.length}/4 DIC parameters entered — enter PLT, PT, fibrinogen, and D-dimer for a complete score.${inrNote}`, "hemoFib");
+      }
+      if (isPregnant) {
+        addIssue(issues, "WARNING", "ISTH DIC Caveat", "Standard Taylor 2001 ISTH DIC criteria are not validated in pregnancy (physiologic D-dimer and fibrinogen rise; consider pregnancy-modified Erez DIC criteria).", "hemoFib");
+      }
+      if (edtaClumpsActive && !cbcEval.values.usingCitratePlt && activePlt !== null) {
+        addIssue(issues, "WARNING", "ISTH DIC Caveat", "Unresolved EDTA platelet clumps — DIC platelet points rely on an unverified EDTA PLT. Recollect in 3.2% sodium citrate.", "spCitrateRecollectPlt");
       }
     }
 
-    // 4Ts HIT Score (0–8)
-    const hitFields = [hemo.hitThrombocytopenia, hemo.hitTiming, hemo.hitThrombosis, hemo.hitOtherCauses];
-    const hitNums = hitFields.map((v) => num(v));
+    const hitFieldMeta = [
+      ["hemoHitThrombo", "Thrombocytopenia", hemo.hitThrombocytopenia],
+      ["hemoHitTiming", "Timing", hemo.hitTiming],
+      ["hemoHitThrombosis", "Thrombosis", hemo.hitThrombosis],
+      ["hemoHitOther", "Other Causes", hemo.hitOtherCauses],
+    ];
+    let hitInvalid = false;
+    let hitPresentCount = 0;
+    const hitNums = hitFieldMeta.map(([target, label, raw]) => {
+      const str = String(raw ?? "").trim();
+      if (str === "") return null;
+      hitPresentCount++;
+      const parsed = parseStrictNum(raw, "4Ts HIT Input", `4Ts ${label}`, target, issues, { min: 0, max: 2, integer: true, integerSeverity: "ERROR" });
+      if (parsed.invalid) hitInvalid = true;
+      return parsed.value;
+    });
     let hit = { status: "empty", score: null, risk: "", recommendation: "" };
-    if (hitNums.every((v) => v !== null && v >= 0 && v <= 2)) {
+    if (!hitInvalid && hitNums.every((v) => v !== null)) {
       const score = hitNums.reduce((a, b) => a + b, 0);
       if (score >= 6) {
         hit = { status: "high", score, risk: "High Probability (6–8)", recommendation: "Stop ALL heparin immediately, start non-heparin anticoagulant, order PF4 ELISA + SRA." };
@@ -1952,56 +2124,74 @@
       } else {
         hit = { status: "low", score, risk: "Low Probability (0–3)", recommendation: "HIT unlikely (<5% probability). Evaluate alternative causes of thrombocytopenia." };
       }
+      if (hitNums[0] === 2 && activePlt !== null && activePlt < 20) {
+        addIssue(issues, "WARNING", "4Ts HIT Consistency", `4Ts Thrombocytopenia = 2 requires nadir ≥20 ×10⁹/L, but active PLT is ${activePlt} ×10⁹/L (nadir <10 = 0 pts; 10–19 = 1 pt).`, "hemoHitThrombo");
+      } else if (hitNums[0] === 2 && activePlt !== null && activePlt >= 150 && (cbcEval.calculated.pltDeltaPct === null || cbcEval.calculated.pltDeltaPct < 50)) {
+        addIssue(issues, "WARNING", "4Ts HIT Consistency", `4Ts Thrombocytopenia = 2 expects >50% PLT fall, but active PLT is ${activePlt} ×10⁹/L without a documented ≥50% drop.`, "hemoHitThrombo");
+      }
+      if (edtaClumpsActive && !cbcEval.values.usingCitratePlt) {
+        addIssue(issues, "WARNING", "4Ts HIT Consistency", "EDTA platelet clumps flagged — exclude pseudothrombocytopenia with a citrate PLT before finalizing 4Ts score.", "spCitrateRecollectPlt");
+      }
+      if (score >= 4 && acCtx === "warfarin") {
+        addIssue(issues, "WARNING", "4Ts HIT Consistency", "High/intermediate HIT score selected under warfarin context — avoid unopposed warfarin in acute HIT due to venous limb gangrene risk.", "hemoAnticoag");
+      }
+    } else if (!hitInvalid && hitPresentCount > 0) {
+      addIssue(issues, "INFO", "4Ts HIT Incomplete", `Only ${hitPresentCount}/4 4Ts HIT parameters selected — complete all 4 items to calculate risk.`, "hemoHitThrombo");
     }
 
-    // TMA / MAHA Cross-Synthesis (requires fibrinogen and D-dimer before claiming Normal Coagulation)
     let tma = null;
     if (morphEval?.hasSchistocytes && activePlt !== null && activePlt < 150) {
-      const ddHigh = dDimer !== null && dDimer >= 0.5;
+      const ddHigh = dDimer !== null && dDimer >= ddRefHigh;
+      const confirmedTtp = adamts13 !== null && adamts13 < admCritLow;
+      const clues = [];
+      if (confirmedTtp) clues.push(`Severe ADAMTS-13 deficiency (${adamts13}% < ${admCritLow}%) confirms TTP.`);
+      if (isPregnant && ast !== null && ast >= 70) clues.push(`HELLP clue: pregnancy + AST ${ast} U/L (≥70).`);
+      if (creatinine !== null && creatinine >= 130) clues.push(`HUS clue: creatinine ${creatinine} µmol/L (≥130).`);
+      if (isPregnant) clues.push("Obstetric context: compare against gestational PLT (130–400) and 3rd-trimester fibrinogen (3.5–6.5 g/L).");
+      if (edtaClumpsActive && !cbcEval.values.usingCitratePlt) clues.push("Verify true thrombocytopenia with citrate recollect (EDTA clumps flagged).");
+      const clueText = clues.length ? ` ${clues.join(" ")}` : "";
+
       if (dic.overt || extrinsicHigh || apttHigh || fibLow) {
         tma = {
           category: "dic_maha",
           tone: "err",
-          title: "MAHA with Abnormal Coagulation — Suspect DIC",
-          detail: "Schistocytes + thrombocytopenia + abnormal PT/INR/aPTT/fibrinogen distinguishes DIC from TTP/HUS/HELLP.",
+          title: confirmedTtp ? `Confirmed TTP (ADAMTS-13 <${admCritLow}%) with Abnormal Coagulation` : "MAHA with Abnormal Coagulation — Suspect DIC",
+          detail: `${confirmedTtp ? "Urgent hematology / plasma exchange management while evaluating concurrent DIC or anticoagulant effect." : "Schistocytes + thrombocytopenia + abnormal PT/INR/aPTT/fibrinogen distinguishes DIC from TTP/HUS/HELLP."}${clueText}`,
         };
       } else if (hasExtrinsic && aptt !== null && fib !== null && dDimer !== null && !extrinsicHigh && !apttHigh && !fibLow && !ddHigh) {
-        if (adamts13 !== null && adamts13 < 10) {
+        if (confirmedTtp) {
           tma = {
             category: "ttp_hus_hellp",
             tone: "err",
-            title: "Confirmed TTP (ADAMTS-13 <10%) — MAHA with Normal Coags",
-            detail: `Severe ADAMTS-13 deficiency (${adamts13}%) with schistocytes, thrombocytopenia, and normal PT/aPTT/fibrinogen/D-dimer confirms TTP. Urgent hematology / plasma exchange management.`,
+            title: `Confirmed TTP (ADAMTS-13 <${admCritLow}%) — MAHA with Normal Coags`,
+            detail: `Severe ADAMTS-13 deficiency (${adamts13}% < ${admCritLow}%) with schistocytes, thrombocytopenia, and normal PT/aPTT/fibrinogen/D-dimer confirms TTP. Urgent hematology / plasma exchange management.${clueText}`,
           };
         } else {
-          const clues = [];
-          if (isPregnant && ast !== null && ast >= 70) clues.push(`HELLP clue: pregnancy + AST ${ast} U/L (≥70).`);
-          if (creatinine !== null && creatinine >= 130) clues.push(`HUS clue: creatinine ${creatinine} µmol/L (≥130).`);
           tma = {
             category: "ttp_hus_hellp",
             tone: "err",
             title: "MAHA with Normal Coagulation — Suspect TTP / HUS / HELLP",
-            detail: `Schistocytes + thrombocytopenia + normal PT/aPTT/fibrinogen/D-dimer: check urgent ADAMTS-13 (<10% = TTP), creatinine/Shiga toxin (HUS), and AST/pregnancy (HELLP).${clues.length ? ` ${clues.join(" ")}` : ""}`,
+            detail: `Schistocytes + thrombocytopenia + normal PT/aPTT/fibrinogen/D-dimer: check urgent ADAMTS-13 (<${admCritLow}% = TTP), creatinine/Shiga toxin (HUS), and AST/pregnancy (HELLP).${clueText}`,
           };
         }
       } else if (hasExtrinsic && aptt !== null && fib !== null && ddHigh) {
-        const clues = [];
-        if (isPregnant && ast !== null && ast >= 70) clues.push(`HELLP clue: pregnancy + AST ${ast} U/L (≥70).`);
-        if (creatinine !== null && creatinine >= 130) clues.push(`HUS clue: creatinine ${creatinine} µmol/L (≥130).`);
         tma = {
           category: "indeterminate_ddimer",
-          tone: "warn",
-          title: "MAHA with Normal PT/aPTT/Fib but Elevated D-dimer",
-          detail: `D-dimer (${dDimer} mg/L FEU) is elevated: evaluate early/compensated DIC alongside TTP/HUS/HELLP (check ADAMTS-13, Cr, AST).${adamts13 !== null && adamts13 < 10 ? ` Severe ADAMTS-13 deficiency (${adamts13}% < 10%) confirms TTP.` : ""}${clues.length ? ` ${clues.join(" ")}` : ""}`,
+          tone: confirmedTtp ? "err" : "warn",
+          title: confirmedTtp ? `Confirmed TTP (ADAMTS-13 <${admCritLow}%) — Elevated D-dimer` : "MAHA with Normal PT/aPTT/Fib but Elevated D-dimer",
+          detail: confirmedTtp
+            ? `D-dimer (${dDimer} mg/L FEU) is elevated alongside severe ADAMTS-13 deficiency; evaluate concurrent DIC while initiating urgent TTP management.${clueText}`
+            : `D-dimer (${dDimer} mg/L FEU) is elevated: evaluate early/compensated DIC alongside TTP/HUS/HELLP (check ADAMTS-13, Cr, AST).${clueText}`,
         };
       } else {
         tma = {
           category: "pending_coag",
-          tone: "warn",
-          title: "MAHA Pending Complete Coagulation Panel",
-          detail: "Enter PT, aPTT, fibrinogen, and D-dimer to distinguish DIC (abnormal coags) from TTP/HUS/HELLP (normal coags).",
+          tone: confirmedTtp ? "err" : "warn",
+          title: confirmedTtp ? `Confirmed TTP (ADAMTS-13 <${admCritLow}%) — Coag Panel Pending` : "MAHA Pending Complete Coagulation Panel",
+          detail: `${confirmedTtp ? "Initiate urgent TTP evaluation; complete PT, aPTT, fibrinogen, and D-dimer to exclude concurrent DIC." : "Enter PT, aPTT, fibrinogen, and D-dimer to distinguish DIC (abnormal coags) from TTP/HUS/HELLP (normal coags)."}${clueText}`,
         };
       }
+      addIssue(issues, tma.tone === "err" ? "ERROR" : "WARNING", "TMA / MAHA", `${tma.title}: ${tma.detail}`, "hemoAdamts13");
     }
 
     return {

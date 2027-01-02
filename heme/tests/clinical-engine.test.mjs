@@ -218,7 +218,8 @@ test("hemostasis: NaN PT guard, QC fail hold, combined TT/RT, mixing edge cases,
 
   // 2h mixing study <= 0 rejected without corrupting immediate classification
   const bad2h = CE.evaluateCase(makeCase({ hemostasis: { mixNpp: "30", mixPatient: "70", mixImmediate: "35", mixControl2h: "0", mixIncubated2h: "-5" } }), LIBRARY, DEFAULTS);
-  assert.ok(bad2h.hemostasisEval.issues.some((i) => i.message.includes("2 h mixing study clotting times")));
+  assert.ok(bad2h.hemostasisEval.issues.some((i) => i.location === "Mixing Study Input" && i.target === "hemoMixCtrl2h"));
+  assert.ok(bad2h.hemostasisEval.issues.some((i) => i.location === "Mixing Study Input" && i.target === "hemoMixInc2h"));
   assert.equal(bad2h.hemostasisEval.mixing.rosnerInc, null);
 
   // TMA missing D-dimer stays pending_coag
@@ -471,6 +472,50 @@ test("Round 2 regressions: markers, parasitemia, blast-equivalents, QC-gated syn
   assert.ok(CE.evaluateCase(makeCase({ specimen: { storageTemp: "frozen" }, manual: { esrMmHr: "10" } }), LIBRARY, DEFAULTS).manualEval.issues.some((i) => i.location === "ESR Stability"));
   assert.ok(!CE.evaluateCase(makeCase({ specimen: { storageTemp: "4C" }, manual: { esrMmHr: "10", esrHoursSinceDraw: "6" } }), LIBRARY, DEFAULTS).manualEval.issues.some((i) => i.location === "ESR Stability"));
   assert.equal(CE.evaluateCase(makeCase({ patient: { populationProfile: "elderly" }, manual: { esrMmHr: "18", esrSex: "male" } }), LIBRARY, DEFAULTS).manualEval.esr.limit, 20);
+});
+
+test("Round 3 regressions: coag QC fail-closed, anticoag contradictions, mixing safety, DIC/HIT/TMA & exports", () => {
+  const badQc = CE.evaluateCase(makeCase({ hemostasis: { qcStatus: "FAIL", pt: "50", inr: "6.0", adamts13: "5" } }), LIBRARY, DEFAULTS);
+  assert.equal(badQc.hemostasisEval.qcBlocked, true);
+  assert.equal(badQc.hemostasisEval.criticals.length, 0);
+
+  const hugePt = CE.evaluateCase(makeCase({ hemostasis: { pt: "1e300" } }), LIBRARY, DEFAULTS);
+  assert.equal(hugePt.hemostasisEval.values.calcInr, null);
+  assert.ok(hugePt.hemostasisEval.issues.some((i) => i.location === "Coag Input" && i.message.includes("non-finite")));
+
+  const warfNorm = CE.evaluateCase(makeCase({ hemostasis: { anticoagContext: "warfarin", pt: "12.0", aptt: "30.0", antiXa: "0.9" } }), LIBRARY, DEFAULTS);
+  assert.ok(warfNorm.hemostasisEval.issues.filter((i) => i.location === "Anticoagulant Consistency").length >= 2);
+  const ptOnlyBleed = CE.evaluateCase(makeCase({ patient: { historyBleeding: true }, hemostasis: { pt: "12.0" } }), LIBRARY, DEFAULTS);
+  assert.match(ptOnlyBleed.hemostasisEval.pattern.title, /Incomplete Coagulation Screen/);
+  assert.ok(!ptOnlyBleed.hemostasisEval.issues.some((i) => i.location === "Bleeding History"));
+
+  const unfilledEdtaRec = CE.evaluateCase(makeCase({ specimen: { tubeType: "edta", fillRatioOk: false, edtaClumpsSeen: true, citrateRecollectPlt: "180" }, cbc: { plt: "25" }, morphology: { poikilocytes: { schistocyte: "2" } }, hemostasis: { dDimer: "5.0", dicUnderlyingDisorder: true } }), LIBRARY, DEFAULTS);
+  assert.equal(unfilledEdtaRec.cbcEval.values.activePlt, 25);
+  assert.equal(unfilledEdtaRec.cbcEval.flags.plt, "CRIT-L");
+  assert.ok(unfilledEdtaRec.hemostasisEval.tma !== null);
+
+  const noCtrlMix = CE.evaluateCase(makeCase({ hemostasis: { mixNpp: "30", mixPatient: "70", mixImmediate: "33", mixIncubated2h: "38" } }), LIBRARY, DEFAULTS);
+  assert.equal(noCtrlMix.hemostasisEval.mixing.status, "indeterminate_2h");
+  const ptMix = CE.evaluateCase(makeCase({ specimen: { tubeType: "citrate", storageTemp: "RT", transitHours: "5" }, hemostasis: { mixTarget: "pt", mixNpp: "12", mixPatient: "28", mixImmediate: "14", mixControl2h: "12.5", mixIncubated2h: "20" } }), LIBRARY, DEFAULTS);
+  assert.ok(!ptMix.specimenEval.issues.some((i) => i.location === "Stability (aPTT)"));
+  assert.ok(!ptMix.hemostasisEval.mixing.interpretation.includes("FVIII"));
+  assert.equal(CE.evaluateCase(makeCase({ hemostasis: { mixNpp: "30", mixPatient: "25", mixImmediate: "28" } }), LIBRARY, DEFAULTS).hemostasisEval.mixing.rosnerImm, null);
+
+  const dicFib1 = CE.evaluateCase(makeCase({ hemostasis: { fibrinogen: "1.0", dicUnderlyingDisorder: true } }), LIBRARY, DEFAULTS);
+  assert.equal(dicFib1.hemostasisEval.dic.components.find((c) => c.label === "Fibrinogen").pts, 1);
+  const badHit = CE.evaluateCase(makeCase({ hemostasis: { hitThrombocytopenia: "3", hitTiming: "2", hitThrombosis: "2", hitOtherCauses: "2" } }), LIBRARY, DEFAULTS);
+  assert.ok(badHit.hemostasisEval.issues.some((i) => i.location === "4Ts HIT Input"));
+
+  const ttpPendCase = makeCase({ patient: { populationProfile: "pregnancy_3rd", pregnant: true }, specimen: { tubeType: "citrate" }, cbc: { plt: "40", ast: "120", creatinine: "220" }, morphology: { poikilocytes: { schistocyte: "2" } }, hemostasis: { pt: "12.0", aptt: "30.0", adamts13: "4" } });
+  const ttpPendEv = CE.evaluateCase(ttpPendCase, LIBRARY, DEFAULTS);
+  assert.equal(ttpPendEv.hemostasisEval.tma.tone, "err");
+  assert.match(ttpPendEv.hemostasisEval.tma.title, /Confirmed TTP/);
+  assert.match(ttpPendEv.hemostasisEval.tma.detail, /HELLP clue/);
+  assert.match(ttpPendEv.hemostasisEval.tma.detail, /HUS clue/);
+  assert.ok(ttpPendEv.hemostasisEval.issues.some((i) => i.location === "TMA / MAHA"));
+  const csv = Storage.buildWorksheetCsv(ttpPendCase, ttpPendEv);
+  assert.match(csv, /Coag,TMA \/ MAHA,/);
+  assert.match(csv, /Alert,CRITICALS,/);
 });
 
 
