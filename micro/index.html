@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Microbiology Workbench</title>
+  <link rel="icon" type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23dc2626'/%3E%3Cstop offset='100%25' stop-color='%23991b1b'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='36' height='36' rx='9' fill='url(%23g)'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23ffffff' font-family='system-ui,sans-serif' font-weight='800' font-size='10.5'%3EMicro%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <div class="brand-icon">Micro</div>
+      <div>
+        <div class="brand-title" data-app-title>Microbiology Workbench</div>
+        <div class="brand-sub">v<span data-app-version></span></div>
+      </div>
+    </div>
+    <nav class="nav-tabs" aria-label="Main Navigation">
+      <button type="button" class="nav-tab active" data-tab="culture">Specimen &amp; Culture</button>
+      <button type="button" class="nav-tab" data-tab="identification">Isolate ID<span id="idNavBadge" class="nav-dot hidden" title=""></span></button>
+      <button type="button" class="nav-tab" data-tab="ast">AST &amp; Reporting<span id="astNavBadge" class="nav-dot hidden" title=""></span></button>
+      <button type="button" class="nav-tab" data-tab="mdro">MDRO &amp; Confirmatory<span id="mdroNavBadge" class="nav-dot hidden" title=""></span></button>
+      <button type="button" class="nav-tab" data-tab="settings">Settings<span id="settingsNavBadge" class="nav-dot hidden" title=""></span></button>
+    </nav>
+  </header>
+
+  <aside id="patientSummaryBar" class="patient-summary-bar no-print"
+    aria-label="Active Patient Demographics and Data Validation Summary" aria-hidden="true"></aside>
+
+  <main id="appMain" class="main-container">
+    <section id="tab-culture" class="tab-view active"></section>
+    <section id="tab-identification" class="tab-view"></section>
+    <section id="tab-ast" class="tab-view"></section>
+    <section id="tab-mdro" class="tab-view"></section>
+    <section id="tab-settings" class="tab-view"></section>
+  </main>
+
+  <input type="file" id="fileImportCase" accept=".json" class="hidden" />
+  <input type="file" id="fileImportTable" accept=".csv" class="hidden" />
+
+  <div class="modal-backdrop" id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <span id="confirmTitle">Confirm Action</span>
+        <button type="button" class="btn btn-sm" data-close-modal="confirmModal" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body"><p id="confirmMessage" style="margin:0; font-size:13.5px; white-space:pre-line;"></p></div>
+      <div class="modal-footer">
+        <button type="button" class="btn" id="btnConfirmCancel">Cancel</button>
+        <button type="button" class="btn btn-danger" id="btnConfirmProceed">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="caseDropOverlay" class="case-drop-overlay hidden no-print" aria-hidden="true">
+    <div class="case-drop-card">
+      <div class="case-drop-title">Drop Case JSON to Import</div>
+      <div class="case-drop-sub">Release a workbench <code>.json</code> case file anywhere to load it</div>
+    </div>
+  </div>
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <script src="clsi_library/library_bundle.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/clinical-engine.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/events.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,18 @@
+# Table,2H-1
+# Name,Beta-Hemolytic Streptococcus spp.
+# Group,Gram-Positive Cocci (Fastidious)
+# MediaKB,BMHA
+# MediaMIC,LHB
+# Atmosphere,5% CO2
+# TempC,35
+# HoursKB,20-24
+# HoursMIC,20-24
+# Edition,M100-Ed36 (2026)
+code,agent,drugClass,tier,diskContent,kbS,kbILow,kbIHigh,kbR,kbIType,micS,micILow,micIHigh,micR,micIType,urineCaret,siteRule,surrogateOf,notes
+PEN,Penicillin,Penicillin,1,,,,,,,0.12,,,,NS_ONLY,false,,,MIC ONLY (S <=0.12); routine AST not required; NS -> stop verify ID & refer
+AMP,Ampicillin,Penicillin,1,,,,,,,0.25,,,,NS_ONLY,false,,,MIC ONLY (S <=0.25)
+CRO,Ceftriaxone,3rd-Gen Cephem,2,,,,,,,0.5,,,,NS_ONLY,false,,,MIC ONLY (S <=0.5)
+ERY,Erythromycin,Macrolide,1,15 ug,21,16,20,15,I,0.25,0.5,0.5,1,I,false,,,Penicillin-allergic patients; E-R + CLI-S requires D-test (12 mm BMHA/CO2)
+CLI,Clindamycin,Lincosamide,1,2 ug,19,16,18,15,I,0.25,0.5,0.5,1,I,false,,,D-test POS overrides to R
+LVX,Levofloxacin,Fluoroquinolone,2,5 ug,17,14,16,13,I,2,4,4,8,I,false,no_pediatric,,Avoid <18 yrs
+VAN,Vancomycin,Glycopeptide,2,30 ug,17,,,,NS_ONLY,1,,,,NS_ONLY,false,,,S <=1 / >=17 mm

@@ -1,0 +1,21 @@
+# Table,2G
+# Name,Streptococcus pneumoniae
+# Group,Gram-Positive Cocci (Fastidious)
+# MediaKB,BMHA
+# MediaMIC,LHB
+# Atmosphere,5% CO2
+# TempC,35
+# HoursKB,20-24
+# HoursMIC,20-24
+# Edition,M100-Ed36 (2026)
+code,agent,drugClass,tier,diskContent,kbS,kbILow,kbIHigh,kbR,kbIType,micS,micILow,micIHigh,micR,micIType,urineCaret,siteRule,surrogateOf,notes
+OX1,Oxacillin 1 ug Screen,Penicillin Surrogate,1,1 ug,20,,,19,,,,,,,false,surrogate_non_csf_only,PEN,NON-CSF ONLY! >=20 mm predicts PEN S (<=0.06); <=19 mm requires MIC; NEVER report Oxacillin
+PEN,Penicillin,Penicillin,1,,,,,,,0.06,,,0.12,,false,spneumo_3bp,,MIC ONLY; Meningitis S<=0.06/R>=0.12 | Non-Men IV S<=2/I 4/R>=8 | Oral S<=0.06/I 0.12-1/R>=2
+CRO,Ceftriaxone,3rd-Gen Cephem,2,,,,,,,0.5,1,1,2,I,false,spneumo_men_nonmen,,MIC ONLY; Meningitis S<=0.5/I 1/R>=2 | Non-Men S<=1/I 2/R>=4
+CTX,Cefotaxime,3rd-Gen Cephem,2,,,,,,,0.5,1,1,2,I,false,spneumo_men_nonmen,,MIC ONLY; Meningitis S<=0.5/I 1/R>=2 | Non-Men S<=1/I 2/R>=4
+MEM,Meropenem,Carbapenem,3,,,,,,,0.25,0.5,0.5,1,I,false,,,MIC ONLY
+VAN,Vancomycin,Glycopeptide,2,,,,,,,1,,,,NS_ONLY,false,,,MIC ONLY (S <=1)
+ERY,Erythromycin,Macrolide,1,15 ug,21,16,20,15,I,0.25,0.5,0.5,1,I,false,no_csf,,E-R + CLI-S requires D-test (12 mm spacing on BMHA/CO2)
+CLI,Clindamycin,Lincosamide,2,2 ug,19,16,18,15,I,0.25,0.5,0.5,1,I,false,no_csf,,D-test POS overrides to R
+LVX,Levofloxacin,Fluoroquinolone,2,5 ug,17,14,16,13,I,2,4,4,8,I,false,no_csf_no_pediatric,,Avoid <18 yrs
+SXT,Trimethoprim-sulfamethoxazole,Folate Inhibitor,2,1.25/23.75 ug,19,16,18,15,I,0.5,1,2,4,I,false,no_csf,,Caution on BMHA (thymidine)

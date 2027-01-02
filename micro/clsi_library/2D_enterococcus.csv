@@ -1,0 +1,20 @@
+# Table,2D
+# Name,Enterococcus spp.
+# Group,Gram-Positive Cocci
+# MediaKB,MHA
+# MediaMIC,CAMHB
+# Atmosphere,Ambient
+# TempC,35
+# HoursKB,16-18
+# HoursMIC,16-20
+# Edition,M100-Ed36 (2026)
+code,agent,drugClass,tier,diskContent,kbS,kbILow,kbIHigh,kbR,kbIType,micS,micILow,micIHigh,micR,micIType,urineCaret,siteRule,surrogateOf,notes
+AMP,Ampicillin,Penicillin,1,10 ug,17,,,16,,8,,,16,,false,,,Sterile sites: check 5-min nitrocefin
+PEN,Penicillin,Penicillin,1,10 U,15,,,14,,8,,,16,,false,,,Tier 1
+VAN,Vancomycin,Glycopeptide,2,30 ug,17,15,16,14,I,4,8,16,32,I,false,,,Full 24h incubation; read KB with transmitted light; confirm screen with MIC + species
+LZD,Linezolid,Oxazolidinone,3,30 ug,23,21,22,20,I,2,4,4,8,I,false,,,Tier 3 VRE option
+DAP,Daptomycin,Lipopeptide,3,,,,,,,2,4,4,8,I,false,no_respiratory,,MIC ONLY; E. faecium uses SDD <=4 / R >=8; E. faecalis S <=2 / I 4 / R >=8
+NIT,Nitrofurantoin,Nitrofuran,U,300 ug,17,15,16,14,I,32,64,64,128,I,false,urine_only,,Urine isolates only
+CIP,Ciprofloxacin,Fluoroquinolone,U,5 ug,21,16,20,15,I,1,2,2,4,I,false,urine_only_no_pediatric,,Urine only; avoid <18 yrs
+GEN_HL,Gentamicin High-Level (HLAR),Aminoglycoside Synergy,2,120 ug,10,7,9,6,I,500,,,501,,false,sterile_synergy,,KB 7-9 mm = inconclusive -> confirm by BHI 500 ug/mL dilution
+STR_HL,Streptomycin High-Level (HLAR),Aminoglycoside Synergy,2,300 ug,10,7,9,6,I,1000,,,1001,,false,sterile_synergy,,KB 7-9 mm = inconclusive; BHI agar 2000 ug/mL / broth 1000 ug/mL — hold to 48h if S at 24h

@@ -1,0 +1,21 @@
+# Table,2B-1
+# Name,Pseudomonas aeruginosa
+# Group,Non-Fermenting GNB
+# MediaKB,MHA
+# MediaMIC,CAMHB
+# Atmosphere,Ambient
+# TempC,35
+# HoursKB,16-18
+# HoursMIC,16-20
+# Edition,M100-Ed36 (2026)
+code,agent,drugClass,tier,diskContent,kbS,kbILow,kbIHigh,kbR,kbIType,micS,micILow,micIHigh,micR,micIType,urineCaret,siteRule,surrogateOf,notes
+TZP,Piperacillin-tazobactam,BL/BLI,1,100/10 ug,22,18,21,17,I,16,32,64,128,I,false,,,16/4 S; 32/4-64/4 I; >=128/4 R
+CAZ,Ceftazidime,Antipseudomonal Cephem,1,30 ug,18,15,17,14,I,8,16,16,32,I,false,,,Tier 1
+FEP,Cefepime,4th-Gen Cephem,1,30 ug,18,15,17,14,I,8,16,16,32,I,false,,,Tier 1
+CIP,Ciprofloxacin,Fluoroquinolone,1,5 ug,25,19,24,18,I,0.5,1,1,2,I,false,no_pediatric,,Tier 1
+TOB,Tobramycin,Aminoglycoside,2,10 ug,19,13,18,12,I,1,2,2,4,I,false,,,Gentamicin breakpoints deleted by CLSI M100-Ed33+
+MEM,Meropenem,Carbapenem,2,10 ug,19,16,18,15,I,2,4,4,8,I,false,,,I/R triggers mCIM screen
+IPM,Imipenem,Carbapenem,2,10 ug,19,16,18,15,I,2,4,4,8,I,false,,,I/R triggers mCIM screen
+ATM,Aztreonam,Monobactam,3,30 ug,22,16,21,15,I,8,16,16,32,I,false,,,Tier 3
+AMK,Amikacin,Aminoglycoside,U,30 ug,17,15,16,14,I,16,32,32,64,I,false,urine_only,,Urine isolates only (U)
+COL,Colistin,Polymyxin,4,,,,,,,,0,2,4,I_R_ONLY,false,,,MIC ONLY; I <=2 / R >=4

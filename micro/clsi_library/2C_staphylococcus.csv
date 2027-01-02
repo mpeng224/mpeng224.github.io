@@ -1,0 +1,23 @@
+# Table,2C
+# Name,Staphylococcus spp.
+# Group,Gram-Positive Cocci
+# MediaKB,MHA
+# MediaMIC,CAMHB
+# Atmosphere,Ambient
+# TempC,35
+# HoursKB,16-18
+# HoursMIC,16-20
+# Edition,M100-Ed36 (2026)
+code,agent,drugClass,tier,diskContent,kbS,kbILow,kbIHigh,kbR,kbIType,micS,micILow,micIHigh,micR,micIType,urineCaret,siteRule,surrogateOf,notes
+FOX,Cefoxitin (Surrogate),Cephamycin Surrogate,1,30 ug,22,,,21,,4,,,8,,false,surrogate_no_report,OX,Surrogate for oxacillin/mecA-mecC; CoNS uses >=25 / <=24 mm (24h)
+OX,Oxacillin,Antistaphylococcal Penicillin,1,,,,,,,2,,,4,,false,,,MIC ONLY (CAMHB + 2% NaCl 33-35C 24h); CoNS S <=0.5 / R >=1
+PEN,Penicillin,Penicillin,1,10 U,29,,,28,,0.12,,,0.25,,false,,,Confirm S with induced cefinase / zone-edge test
+ERY,Erythromycin,Macrolide,1,15 ug,23,14,22,13,I,0.5,1,4,8,I,false,,,Predictor for azithromycin/clarithromycin; E-R + CLI-S requires D-test
+CLI,Clindamycin,Lincosamide,1,2 ug,21,15,20,14,I,0.5,1,2,4,I,false,,,D-test POS overrides S to R (iMLSB)
+SXT,Trimethoprim-sulfamethoxazole,Folate Inhibitor,1,1.25/23.75 ug,16,11,15,10,I,2,,,4,,false,,,CA-MRSA option
+DOX,Doxycycline,Tetracycline,2,30 ug,16,13,15,12,I,4,8,8,16,I,false,,,Tetracycline S predicts doxycycline S (not vice versa)
+TET,Tetracycline,Tetracycline,2,30 ug,19,15,18,14,I,4,8,8,16,I,false,,,Class predictor when S
+VAN,Vancomycin,Glycopeptide,2,,,,,,,2,4,8,16,I,false,,,MIC ONLY; S <=2; I 4-8 (VISA); R >=16 (VRSA)
+LZD,Linezolid,Oxazolidinone,3,30 ug,21,,,20,,4,,,8,,false,,,Read KB with transmitted light
+DAP,Daptomycin,Lipopeptide,3,,,,,,,1,,,,NS_ONLY,false,no_respiratory,,MIC ONLY (S <=1); DO NOT report on respiratory specimens
+NIT,Nitrofurantoin,Nitrofuran,U,300 ug,17,15,16,14,I,32,64,64,128,I,false,urine_only,,Urine isolates only

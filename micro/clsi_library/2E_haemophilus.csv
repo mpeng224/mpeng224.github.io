@@ -1,0 +1,18 @@
+# Table,2E
+# Name,Haemophilus influenzae & H. parainfluenzae
+# Group,Fastidious GNB
+# MediaKB,HTM
+# MediaMIC,HTM
+# Atmosphere,5% CO2
+# TempC,35
+# HoursKB,16-18
+# HoursMIC,20-24
+# Edition,M100-Ed36 (2026)
+code,agent,drugClass,tier,diskContent,kbS,kbILow,kbIHigh,kbR,kbIType,micS,micILow,micIHigh,micR,micIType,urineCaret,siteRule,surrogateOf,notes
+AMP,Ampicillin,Penicillin,1,10 ug,22,19,21,18,I,1,2,2,4,I,false,csf_allowed,,Tier 1 (Table 1E); cefinase POS -> R; cefinase NEG + AMP R = BLNAR
+CRO,Ceftriaxone,3rd-Gen Cephem,2,30 ug,26,,,,NS_ONLY,2,,,,NS_ONLY,false,csf_allowed,,Table 1E Footnote a: CSF reportable
+CTX,Cefotaxime,3rd-Gen Cephem,2,30 ug,26,,,,NS_ONLY,2,,,,NS_ONLY,false,csf_allowed,,Table 1E Footnote a: CSF reportable
+AMC,Amoxicillin-clavulanate,BL/BLI,2,,,,,,,4,,,8,,false,no_csf,,MIC ONLY (disk removed); 4/2 S; >=8/4 R; NOT CSF reportable
+CIP,Ciprofloxacin,Fluoroquinolone,2,5 ug,21,,,,NS_ONLY,1,,,,NS_ONLY,false,no_csf_no_pediatric,,NOT CSF reportable; avoid <18 yrs
+SXT,Trimethoprim-sulfamethoxazole,Folate Inhibitor,2,1.25/23.75 ug,16,11,15,10,I,0.5,1,2,4,I,false,no_csf,,Do NOT use MH-F for SXT disk diffusion — HTM ONLY!
+MEM,Meropenem,Carbapenem,3,10 ug,20,,,,NS_ONLY,0.5,,,,NS_ONLY,false,csf_allowed,,Table 1E Tier 3; CSF reportable (Footnote a)

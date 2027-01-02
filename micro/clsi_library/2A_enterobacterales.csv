@@ -1,0 +1,32 @@
+# Table,2A-1
+# Name,Enterobacterales
+# Group,Gram-Negative Bacilli
+# MediaKB,MHA
+# MediaMIC,CAMHB
+# Atmosphere,Ambient
+# TempC,35
+# HoursKB,16-18
+# HoursMIC,16-20
+# Edition,M100-Ed36 (2026)
+code,agent,drugClass,tier,diskContent,kbS,kbILow,kbIHigh,kbR,kbIType,micS,micILow,micIHigh,micR,micIType,urineCaret,siteRule,surrogateOf,notes
+AMP,Ampicillin,Penicillin,1,10 ug,17,14,16,13,I,8,16,16,32,I,true,,,Tier 1 primary
+CFZ,Cefazolin (Systemic),1st-Gen Cephem,1,30 ug,23,20,22,19,I,2,4,4,8,I,false,no_salmonella_shigella,,Systemic parenteral; UTI surrogate uses >=15 / <=14 mm & <=16 / >=32 ug/mL for E. coli/K. pneumoniae/P. mirabilis
+AMC,Amoxicillin-clavulanate,BL/BLI,2,20/10 ug,18,14,17,13,I,8,16,16,32,I,false,,,Ratio 2:1 (8/4 16/8 32/16)
+FOX,Cefoxitin,Cephamycin,2,30 ug,18,15,17,14,I,8,16,16,32,I,false,no_salmonella_shigella,,AmpC primary screen (I/R suggests AmpC; ESBL spares FOX)
+CRO,Ceftriaxone,3rd-Gen Cephem,2,30 ug,23,20,22,19,I,1,2,2,4,I,false,,,ESBL screen: <=25 mm or MIC >=2
+CTX,Cefotaxime,3rd-Gen Cephem,2,30 ug,26,23,25,22,I,1,2,2,4,I,false,,,ESBL screen: <=27 mm or MIC >=2
+CAZ,Ceftazidime,3rd-Gen Cephem,2,30 ug,21,18,20,17,I,4,8,8,16,I,false,,,ESBL screen: <=22 mm or MIC >=2
+TZP,Piperacillin-tazobactam,BL/BLI,2,100/10 ug,25,21,24,20,SDD,8,16,16,32,SDD,false,,,M100-Ed32+ revised SDD (8/4 16/4 SDD 32/4); active vs IR-TEM/SHV
+FEP,Cefepime,4th-Gen Cephem,2,30 ug,25,19,24,18,SDD,2,4,8,16,SDD,false,,,SDD requires high-dose/extended infusion; generally stable vs AmpC
+ATM,Aztreonam,Monobactam,2,30 ug,21,18,20,17,I,4,8,8,16,I,false,,,ESBL screen <=27 mm / >=2; stable vs Class B MBL if no co-existing ESBL/KPC
+CIP,Ciprofloxacin,Fluoroquinolone,2,5 ug,26,22,25,21,I,0.25,0.5,0.5,1,I,true,no_pediatric,,Avoid routine reporting <18 yrs
+GEN,Gentamicin,Aminoglycoside,2,10 ug,18,15,17,14,I,2,4,4,8,I,true,no_salmonella_shigella,,M100-Ed33+ revised breakpoints
+TOB,Tobramycin,Aminoglycoside,2,10 ug,17,13,16,12,I,2,4,4,8,I,false,no_salmonella_shigella,,M100-Ed33+ revised breakpoints
+SXT,Trimethoprim-sulfamethoxazole,Folate Inhibitor,1,1.25/23.75 ug,16,11,15,10,I,2,,,4,,false,,,Read KB at 80% inhibition; MIC expressed as TMP component (2/38 4/76)
+NIT,Nitrofurantoin,Nitrofuran,U,300 ug,17,15,16,14,I,32,64,64,128,I,false,urine_only,,Urine isolates only
+FOS,Fosfomycin,Phosphonic Acid,U,200 ug,16,13,15,12,I,64,128,128,256,I,false,urine_ecoli_only,,Urine E. coli only (requires G6P supplement)
+AMK,Amikacin,Aminoglycoside,U,30 ug,17,15,16,14,I,16,32,32,64,I,false,urine_only,,M100-Ed33+ urine-only (U) breakpoints
+ERT,Ertapenem,Carbapenem,3,10 ug,22,19,21,18,I,0.5,1,1,2,I,false,,,Most sensitive CRO/carbapenemase screen
+MEM,Meropenem,Carbapenem,3,10 ug,23,20,22,19,I,1,2,2,4,I,false,,,Tier 3 cascade
+IPM,Imipenem,Carbapenem,3,10 ug,23,20,22,19,I,1,2,2,4,I,false,,,Tier 3 cascade
+COL,Colistin,Polymyxin,4,,,,,,,,0,2,4,I_R_ONLY,false,,,MIC ONLY; NO S or SDD breakpoint (I <=2 R >=4) — mandatory warning comment
